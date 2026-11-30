@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
 /**
@@ -12,18 +12,35 @@ const prof = (id: string, name: string, over: Record<string, string> = {}, extra
   ...extra,
 });
 
+let accountSeq = 0;
+/** Each test gets its own account and therefore its own organization. */
+async function signUp(page: Page) {
+  const email = `e2e-${Date.now()}-${accountSeq++}@example.test`;
+  await page.goto("/signup");
+  await page.getByLabel("Company or workspace name").fill("E2E Test Beverage Co (synthetic)");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("e2e-password-123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL((u) => u.pathname === "/");
+  return email;
+}
+
 test("batch sheet to reviewed nutrition values", async ({ page }) => {
-  await page.goto("/");
-  await page.evaluate((lib) => localStorage.setItem("bls.ingredients.v1", JSON.stringify(Object.fromEntries(lib.map((p) => [p.id, p])))), [
+  await signUp(page);
+  for (const p of [
     prof("water", "Filtered water", {}, { densityGPerMl: "1" }),
     prof("sugar", "Cane sugar", { total_carbohydrate: "100", total_sugars: "100", added_sugars: "100" }, { addedSugar: "added" }),
     prof("citric", "Citric acid"),
     prof("lime", "Natural lime flavor"),
     prof("nacit", "Sodium citrate", { sodium: "30000" }),
-  ]);
+  ]) {
+    const res = await page.request.post("/api/ingredients", { data: p });
+    expect(res.status()).toBe(201);
+  }
+  await page.reload();
 
   await page.getByRole("link", { name: "Create new beverage" }).click();
-  await page.waitForURL(/\/formulations\/[\w-]+$/);
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
   await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, "../fixtures/batch-sheets/lemon-lime-synthetic.csv"));
   await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
   await expect(page.getByText(/could not be fully checked/)).toBeVisible();
@@ -84,13 +101,42 @@ test("batch sheet to reviewed nutrition values", async ({ page }) => {
   expect((await reportDl).suggestedFilename()).toMatch(/_calculation_report\.html$/);
   await page.getByRole("button", { name: "Save revision" }).click();
   await expect(page.getByText(/Rev 1/)).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
   const dl = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download nutrition summary (CSV)" }).click();
   expect((await dl).suggestedFilename()).toBe("Lemon_Lime_Sparkling_Water_SYNTHETIC_TEST_DATA_nutrition.csv");
+
+  // Persistence: reload shows the saved working copy and the immutable revision.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Lemon Lime Sparkling Water/ })).toBeVisible();
+  await page.getByRole("button", { name: /Export/ }).first().click();
+  await expect(page.getByText(/Rev 1/)).toBeVisible();
+});
+
+test("pages require login and data is private to each organization", async ({ page, browser }) => {
+  await page.goto("/formulations");
+  await expect(page).toHaveURL(/\/login\?next=%2Fformulations/);
+  expect((await page.request.get("/api/formulations")).status()).toBe(401);
+
+  await signUp(page);
+  await page.goto("/formulations/new");
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
+  const url = page.url();
+
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await signUp(otherPage);
+  await otherPage.goto(url);
+  await expect(otherPage.getByText("This formulation was not found in your workspace.")).toBeVisible();
+  const id = url.split("/").pop();
+  expect((await otherPage.request.get(`/api/formulations/${id}`)).status()).toBe(404);
+  expect((await otherPage.request.delete(`/api/formulations/${id}`)).status()).toBe(404);
+  await other.close();
 });
 
 test("regulated categories are shown but not selectable", async ({ page }) => {
+  await signUp(page);
   await page.goto("/formulations/new");
-  await page.waitForURL(/\/formulations\/[\w-]+$/);
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
   await expect(page.locator("option", { hasText: "Alcoholic beverage (in development)" })).toHaveAttribute("disabled", "");
 });
