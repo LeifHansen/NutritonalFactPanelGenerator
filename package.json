@@ -8,21 +8,25 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
+    "lucide-react": "^1.84.0",
     "next": "15.5.29",
     "papaparse": "^5.7.1",
     "postgres": "^4.1.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
+    "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/papaparse": "^5.5.2",

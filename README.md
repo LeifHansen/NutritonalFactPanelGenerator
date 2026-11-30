@@ -8,8 +8,8 @@ Web app that turns ready-to-drink beverage batch sheets into FDA Nutrition Facts
 
 Phase 1 (conventional beverages) is in progress. See `docs/IMPLEMENTATION_PLAN.md` and `docs/KNOWN_LIMITATIONS.md`.
 
-- Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, draft DB schema, tests.
-- Not yet: UI workflow, USDA integration, XLSX/CSV import, label rendering and exports, auth.
+- Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, USDA lookup, XLSX/CSV import, five-step workflow UI, tests.
+- Not yet: label artwork and exports, ingredient statement, allergens, calculation report, accounts and database persistence.
 
 ## Development
 
@@ -18,6 +18,7 @@ npm install
 npm test          # Vitest
 npm run typecheck
 npm run dev       # Next.js dev server
+npm run build && npm run e2e   # Playwright end-to-end tests
 ```
 
 Copy `.env.example` to `.env.local` and fill in values. The USDA FoodData Central key is free and server-only.
