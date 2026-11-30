@@ -1,0 +1,80 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+let seq = 0;
+async function signUpWithSample(page: Page) {
+  await page.goto("/signup");
+  await page.getByLabel("Email").fill(`design-${Date.now()}-${seq++}@example.test`);
+  await page.getByLabel("Password").fill("design-password-1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL((u) => u.pathname === "/");
+  await page.getByRole("button", { name: "Try the sample project" }).first().click();
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  return page.url();
+}
+
+async function expectNoSeriousA11yIssues(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
+}
+
+test("dashboard hero, workflow tiles and sample project", async ({ page }) => {
+  const url = await signUpWithSample(page);
+  await expect(page.getByText("Sample project · fictional data")).toBeVisible();
+  await expect(page.getByLabel("Live Nutrition Facts label preview")).toContainText("SAMPLE DATA");
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Good things are brewing." })).toBeVisible();
+  const tiles = page.getByRole("navigation", { name: "Workflow" }).getByRole("link");
+  await expect(tiles).toHaveText([/Formulate/, /Validate/, /Export/]);
+  await expectNoSeriousA11yIssues(page);
+
+  // Validate tile leads to a project list whose links open the Review stage.
+  await tiles.nth(1).click();
+  await expect(page.getByRole("heading", { name: "Choose a project to validate" })).toBeVisible();
+  await page.getByRole("link", { name: /Orchard Fizz/ }).click();
+  await expect(page).toHaveURL(`${url}?step=review`);
+  await expect(page.getByRole("button", { name: /Review/ }).and(page.locator('[aria-current="step"]'))).toBeVisible();
+});
+
+test("workspace stages pass automated accessibility checks", async ({ page }) => {
+  const url = await signUpWithSample(page);
+  for (const step of ["ingredients", "packaging", "review", "export"]) {
+    await page.goto(`${url}?step=${step}`);
+    await expect(page.getByText("All changes saved")).toBeVisible();
+    await expectNoSeriousA11yIssues(page);
+  }
+  await page.goto("/ingredients");
+  await expectNoSeriousA11yIssues(page);
+});
+
+test("keyboard: skip link, stage navigation moves focus", async ({ page }) => {
+  const url = await signUpWithSample(page);
+  await page.goto(url);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Packaging/ }).first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Stage 3 of 5: Packaging" })).toBeFocused();
+});
+
+test("mobile: editor and label preview toggle, no page overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signUpWithSample(page);
+  await expect(page.getByLabel("Live Nutrition Facts label preview")).toBeHidden();
+  await page.getByRole("button", { name: "Label preview" }).click();
+  await expect(page.getByLabel("Live Nutrition Facts label preview")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("print hides app chrome", async ({ page }) => {
+  const url = await signUpWithSample(page);
+  await page.goto(`${url}?step=export`);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Workflow stages" })).toBeHidden();
+  await expect(page.getByLabel("Nutrition Facts label preview", { exact: true })).toBeVisible();
+});

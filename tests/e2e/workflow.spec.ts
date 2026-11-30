@@ -39,7 +39,7 @@ test("batch sheet to reviewed nutrition values", async ({ page }) => {
   }
   await page.reload();
 
-  await page.getByRole("link", { name: "Create new beverage" }).click();
+  await page.getByRole("link", { name: "Start a new batch" }).first().click();
   await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
   await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, "../fixtures/batch-sheets/lemon-lime-synthetic.csv"));
   await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
@@ -81,7 +81,7 @@ test("batch sheet to reviewed nutrition values", async ({ page }) => {
   await page.getByRole("button", { name: "Continue to Export" }).click();
   await expect(page.getByText(/Passed all implemented checks/)).toBeVisible();
   // Label artwork, ingredient statement and allergens
-  const preview = page.getByLabel("Nutrition Facts label preview");
+  const preview = page.getByLabel("Nutrition Facts label preview", { exact: true });
   await expect(preview).toContainText("Includes 9g Added Sugars");
   await expect(page.getByText("Final export available")).toBeVisible();
   await expect(page.getByText(/Ingredients: Filtered water \(synthetic\), Cane sugar \(synthetic\)/)).toBeVisible();
