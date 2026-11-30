@@ -1,1 +1,31 @@
-# NutritonalFactPanelGenerator
+# Nutritional Fact Panel Generator (Beverage Label Studio)
+
+Web app that turns ready-to-drink beverage batch sheets into FDA Nutrition Facts panels, ingredient statements and calculation reports.
+
+> Generated labels are not FDA-approved or guaranteed compliant. Rules marked for review in `docs/IMPLEMENTATION_PLAN.md` §5 need sign-off from a qualified regulatory professional.
+
+## Status
+
+Phase 1 (conventional beverages) is in progress. See `docs/IMPLEMENTATION_PLAN.md` and `docs/KNOWN_LIMITATIONS.md`.
+
+- Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, draft DB schema, tests.
+- Not yet: UI workflow, USDA integration, XLSX/CSV import, label rendering and exports, auth.
+
+## Development
+
+```bash
+npm install
+npm test          # Vitest
+npm run typecheck
+npm run dev       # Next.js dev server
+```
+
+Copy `.env.example` to `.env.local` and fill in values. The USDA FoodData Central key is free and server-only.
+
+## Layout
+
+- `lib/units`, `lib/decimal.ts`: exact unit conversions (Decimal.js)
+- `lib/calculations`: batch nutrient calculation engine
+- `lib/regulatory/fda`: FDA conventional-food rules module
+- `database/schema`: Drizzle ORM schema
+- `tests/`: unit and regulatory tests; `tests/fixtures` holds synthetic data only
