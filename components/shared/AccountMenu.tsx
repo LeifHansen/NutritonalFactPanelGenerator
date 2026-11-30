@@ -15,9 +15,9 @@ export function AccountMenu() {
   }, [path]);
   if (!me) return null;
   return (
-    <div className="ml-auto flex items-center gap-2 text-sm">
-      <span className="text-slate-600"><span className="font-medium text-slate-900">{me.organization.name}</span> · {me.user.name || me.user.email} ({me.role})</span>
-      <Button variant="ghost" onClick={() => void logOut()}>Log out</Button>
+    <div className="ml-auto flex min-w-0 items-center gap-2 text-sm">
+      <span className="hidden min-w-0 truncate text-muted md:inline"><span className="font-semibold text-ink">{me.organization.name}</span> · {me.user.name || me.user.email} <span className="capitalize">({me.role})</span></span>
+      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => void logOut()}>Log out</Button>
     </div>
   );
 }
