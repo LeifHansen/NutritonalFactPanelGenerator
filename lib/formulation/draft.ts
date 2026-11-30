@@ -1,10 +1,12 @@
-import { FormulationInput, NutrientValueInput, calculateFormulation, Finding } from "../calculations/engine";
+import { CalculationResult, FormulationInput, NutrientValueInput, calculateFormulation, Finding } from "../calculations/engine";
 import { dec } from "../decimal";
 import { NUTRIENTS, NutrientId } from "../nutrition/nutrients";
 import { EnergyMethod } from "../regulatory/fda/calories";
 import { buildNutritionFacts, FDA_MANDATORY_ORDER, NutritionFactsResult } from "../regulatory/fda/nutritionFacts";
 import { BeverageCategory } from "../regulatory/fda/serving";
 import { Unit, isMassUnit, toGrams } from "../units";
+import { AllergenProfile, AllergenSummary, evaluateAllergens } from "../labeling/allergens";
+import { DeclarationRole, StatementResult, generateIngredientStatement } from "../labeling/ingredientStatement";
 
 /**
  * Serializable formulation draft used by the UI. Every number is stored as a decimal string.
@@ -26,6 +28,13 @@ export interface IngredientProfile {
   verification: Verification;
   nutrients: Partial<Record<NutrientId, NutrientValueInput>>;
   warnings?: string[];
+  /** Name used in the ingredient statement (common or usual name). Defaults to `name`. */
+  declarationName?: string;
+  subIngredients?: string;
+  role?: DeclarationRole;
+  preservativeFunction?: string;
+  processingAidJustification?: string;
+  allergens?: AllergenProfile;
   revision: number;
   updatedAt: string;
 }
@@ -57,6 +66,9 @@ export interface FormulationDraft {
   container: { type: string; value: string; unit: Unit; word: string };
   energyMethod: EnergyMethod;
   lines: DraftLine[];
+  labeling?: { statementOverride?: string; twoPercentRule?: boolean; labelWidthIn?: string };
+  /** Fictional sample project: exports are always marked SAMPLE. */
+  isSample?: boolean;
   createdAt: string;
   updatedAt: string;
   history: DraftRevision[];
@@ -149,6 +161,11 @@ export interface DraftComputation {
   coverage: { complete: number; total: number };
   formulaPercent: Record<string, string | null>;
   massG: Record<string, string | null>;
+  calculation: CalculationResult | null;
+  statement: StatementResult;
+  allergens: AllergenSummary;
+  /** Findings for the ingredient statement and allergen declaration (separate from the panel). */
+  labelingFindings: Finding[];
 }
 
 export function computeDraft(d: FormulationDraft): DraftComputation {
@@ -189,11 +206,13 @@ export function computeDraft(d: FormulationDraft): DraftComputation {
   // run and already carry blocking findings, so final export stays disabled.
   const valid = { ...input, ingredients: input.ingredients.filter((i, idx) => !isNaN(Number(i.quantity.value)) && d.lines[idx].unit !== "") };
   let facts: NutritionFactsResult | null = null;
+  let calculation: CalculationResult | null = null;
   let findings: Finding[] = [...pre];
   const massG: Record<string, string | null> = {};
   const formulaPercent: Record<string, string | null> = {};
   try {
     const calc = calculateFormulation(valid, ENGINE_NUTRIENTS);
+    calculation = calc;
     for (const l of d.lines) massG[l.lineId] = calc.ingredientMassesG[l.lineId]?.toString() ?? null;
     const allMass = d.lines.every((l) => massG[l.lineId] !== null);
     for (const l of d.lines) formulaPercent[l.lineId] = allMass && calc.totalIngredientMassG.gt(0) && massG[l.lineId] ? dec(massG[l.lineId]!).div(calc.totalIngredientMassG).mul(100).toString() : null;
@@ -216,7 +235,27 @@ export function computeDraft(d: FormulationDraft): DraftComputation {
     return v && v.status !== "unknown";
   })).length;
 
-  return { input, facts, findings, coverage: { complete, total: d.lines.length }, formulaPercent, massG };
+  const statement = generateIngredientStatement(
+    d.lines.filter((l) => l.profile).map((l) => ({
+      lineId: l.lineId,
+      name: l.profile!.name,
+      massG: massG[l.lineId] ?? null,
+      declarationName: l.profile!.declarationName,
+      subIngredients: l.profile!.subIngredients,
+      role: l.profile!.role,
+      preservativeFunction: l.profile!.preservativeFunction,
+      processingAidJustification: l.profile!.processingAidJustification,
+    })),
+    { twoPercentRule: d.labeling?.twoPercentRule },
+  );
+  const allergens = evaluateAllergens(d.lines.filter((l) => l.profile).map((l) => ({ lineId: l.lineId, name: l.profile!.name, allergens: l.profile!.allergens })));
+  const labelingFindings = [...statement.findings, ...allergens.findings];
+  if (d.lines.some((l) => !l.profile)) labelingFindings.push({ code: "STATEMENT_INCOMPLETE", severity: "blocking", message: "Match every ingredient before the ingredient statement can be generated." });
+  if (d.labeling?.statementOverride && statement.text && d.labeling.statementOverride.trim() !== statement.text) {
+    labelingFindings.push({ code: "STATEMENT_EDITED", severity: "warning", message: "The ingredient statement was edited by hand and differs from the generated one. Review the difference." });
+  }
+
+  return { input, facts, findings, coverage: { complete, total: d.lines.length }, formulaPercent, massG, calculation, statement, allergens, labelingFindings };
 }
 
 /** Grams of a line, for display; null when it needs a density. */

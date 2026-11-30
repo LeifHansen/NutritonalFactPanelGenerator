@@ -18,6 +18,8 @@ import { Badge, Button, Card, Field, Input, Select, cx } from "@/components/shar
 import { ImportPanel } from "./ImportPanel";
 import { IngredientEditor, blankProfile } from "@/components/ingredients/IngredientEditor";
 import { UsdaSearch } from "@/components/ingredients/UsdaSearch";
+import { LabelingFields } from "@/components/ingredients/LabelingFields";
+import { LabelExport } from "./LabelExport";
 
 const STEPS = ["Import", "Ingredients", "Packaging", "Review", "Export"] as const;
 
@@ -85,8 +87,8 @@ export function Wizard({ id }: { id: string }) {
           {step === 0 && <StepImport draft={draft} update={update} onDone={() => setStep(1)} />}
           {step === 1 && <StepIngredients draft={draft} update={update} comp={comp} />}
           {step === 2 && <StepPackaging draft={draft} update={update} facts={comp.facts} />}
-          {step === 3 && <StepReview facts={comp.facts} findings={comp.findings} />}
-          {step === 4 && <StepExport draft={draft} setDraft={setDraft} facts={comp.facts} findings={comp.findings} />}
+          {step === 3 && <><StepReview facts={comp.facts} findings={comp.findings} />{comp.labelingFindings.length > 0 && <Card title="Ingredient statement and allergen issues"><FindingList findings={comp.labelingFindings} /></Card>}</>}
+          {step === 4 && <><LabelExport draft={draft} update={update} comp={comp} /><StepExport draft={draft} setDraft={setDraft} facts={comp.facts} findings={comp.findings} /></>}
           <div className="flex justify-between">
             <Button disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
             {step < STEPS.length - 1 && <Button variant="primary" onClick={() => setStep(step + 1)}>Continue to {STEPS[step + 1]}</Button>}
@@ -329,6 +331,10 @@ function UsdaConfirm({ profile, onSet, onClose }: { profile: IngredientProfile; 
           </Select>
         </Field>
       </div>
+      <details className="rounded-md border border-slate-200 bg-white p-3">
+        <summary className="cursor-pointer text-sm font-medium">Labeling: ingredient statement and allergens</summary>
+        <div className="mt-3"><LabelingFields p={p} onChange={setP} /></div>
+      </details>
       <p className="text-xs text-slate-500">USDA values describe a generic food. Confirm this is a suitable match for the ingredient you actually use; supplier data is preferred when you have it.</p>
       <div className="flex gap-2">
         <Button variant="primary" onClick={() => { const saved = saveIngredient({ ...p, verification: "confirmed_usda" }); onSet(saved); onClose(); }}><Check className="h-4 w-4" />Confirm match</Button>
@@ -461,7 +467,7 @@ function download(name: string, type: string, content: string) {
 
 function StepExport({ draft, setDraft, facts, findings }: { draft: FormulationDraft; setDraft: (d: FormulationDraft) => void; facts: NutritionFactsResult | null; findings: Finding[] }) {
   const [note, setNote] = useState("");
-  const isDraft = !facts || !facts.finalExportAllowed;
+  const isDraft = !facts || !facts.finalExportAllowed || Boolean(draft.isSample);
   const base = (draft.productName || "formulation").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "");
 
   const exportJson = () => {
@@ -489,7 +495,7 @@ function StepExport({ draft, setDraft, facts, findings }: { draft: FormulationDr
 
   return (
     <>
-      <Card title="Export">
+      <Card title="Data exports">
         <div className="space-y-3 text-sm">
           {isDraft ? (
             <p className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-amber-900"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Unresolved issues remain, so exports are marked DRAFT. Resolve the items in Review to export final values.</p>
@@ -500,7 +506,6 @@ function StepExport({ draft, setDraft, facts, findings }: { draft: FormulationDr
             <Button onClick={exportJson}>Download calculation (JSON)</Button>
             <Button onClick={exportCsv} disabled={!facts}>Download nutrition summary (CSV)</Button>
           </div>
-          <p className="text-xs text-slate-500">Nutrition Facts artwork (SVG, PDF, PNG), the ingredient statement, allergen review and the calculation report are being built next.</p>
         </div>
       </Card>
       <Card title="Revision history">
