@@ -48,16 +48,16 @@ USDA does not report added sugars for Foundation/SR Legacy foods, so added-sugar
 |---|---|---|
 | 1 | This plan | done |
 | 2 | Architecture + scaffold | done (Next.js 15, Tailwind, Drizzle, Vitest) |
-| 3 | DB schema + migrations | schema drafted; migrations + Docker Compose next |
+| 3 | DB schema + migrations | done (Drizzle migrations, Docker Compose for local Postgres) |
 | 4–5 | Calculation engine + unit tests | done |
 | 10 | FDA rounding, DVs, RACC, serving size, calories | first version done; items marked for verification below |
 | 6–7 | USDA service, cache, curated seed | service + cache done; curated seed pending (needs live USDA access) |
 | 8 | XLSX/CSV import with column mapping and preview | done |
-| 9 | Formulation editor (five-step UI) | done (browser storage until accounts) |
-| 11 | SVG Nutrition Facts renderer + PDF/PNG export | |
-| 12 | Ingredient statement, allergens, calculation report | |
-| 13 | Auth.js + org-scoped access (row-level checks + Postgres RLS) | |
-| 14–16 | Responsive UX, Playwright e2e, deployment docs | |
+| 9 | Formulation editor (five-step UI) | done (saved to the organization's database with autosave) |
+| 11 | SVG Nutrition Facts renderer + PDF/PNG export | done |
+| 12 | Ingredient statement, allergens, calculation report | done |
+| 13 | Accounts + org-scoped access | done with built-in email and password sessions (not Auth.js) and organization filters in the repository layer; Postgres RLS not added |
+| 14–16 | Responsive UX, Playwright e2e, deployment docs | done |
 
 ## 5. Regulatory items needing qualified review
 
