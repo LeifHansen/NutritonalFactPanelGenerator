@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { Download, FileUp } from "lucide-react";
 import { downloadText } from "@/lib/exports/browserExport";
+import { readBatchSheet } from "@/lib/formulation/api";
 import { ColumnRole, ImportLine, ImportPreview, SheetGrid, extractLines, parseDelimitedText, proposeMapping, scalePercentLines } from "@/lib/imports/batchSheet";
 import { UNIT_OPTIONS } from "@/lib/formulation/draft";
 import { Unit } from "@/lib/units";
@@ -54,12 +55,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
     setError("");
     setFileName(f.name);
     try {
-      const fd = new FormData();
-      fd.append("file", f);
-      const res = await fetch("/api/imports/batch-sheet", { method: "POST", body: fd });
-      const body = await res.json();
-      if (!body.ok) throw new Error(body.error?.message ?? "Upload failed.");
-      loadSheets(body.sheets);
+      loadSheets(await readBatchSheet(f));
     } catch (e) {
       setError((e as Error).message);
       setSheets(null);

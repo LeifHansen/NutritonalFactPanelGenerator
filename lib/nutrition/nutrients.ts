@@ -49,8 +49,3 @@ export const NUTRIENTS: Record<NutrientId, NutrientDefinition> = {
 export type ValueStatus =
   | "analytical" | "supplier_declared" | "database_derived" | "calculated" | "estimated"
   | "explicit_zero" | "below_detection_limit" | "trace" | "unknown" | "not_applicable";
-
-export const KNOWN_STATUSES: ValueStatus[] = [
-  "analytical", "supplier_declared", "database_derived", "calculated", "estimated",
-  "explicit_zero", "below_detection_limit", "trace", "not_applicable",
-];

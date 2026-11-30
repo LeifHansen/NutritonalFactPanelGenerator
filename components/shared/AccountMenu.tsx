@@ -1,18 +1,23 @@
 "use client";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { logOut } from "@/lib/formulation/api";
+import { getMe, logOut, type Me } from "@/lib/formulation/api";
+import { isPublicPath } from "@/lib/routes";
 import { Button } from "./ui";
 
-type Me = { user: { email: string; name: string | null }; organization: { name: string }; role: string };
-
+/**
+ * Who is signed in. Loaded once per page load, not on every navigation: logging in, signing up and
+ * logging out all reload the page, so the answer cannot change in between.
+ */
 export function AccountMenu() {
-  const path = usePathname();
+  const signedOut = isPublicPath(usePathname());
   const [me, setMe] = useState<Me | null>(null);
   useEffect(() => {
-    if (path === "/login" || path === "/signup") return setMe(null);
-    fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)).then((d) => setMe(d?.ok ? d : null)).catch(() => setMe(null));
-  }, [path]);
+    if (signedOut) return setMe(null);
+    let cancelled = false;
+    getMe().then((found) => !cancelled && setMe(found)).catch(() => !cancelled && setMe(null));
+    return () => { cancelled = true; };
+  }, [signedOut]);
   if (!me) return null;
   return (
     <div className="ml-auto flex min-w-0 items-center gap-2 text-sm">

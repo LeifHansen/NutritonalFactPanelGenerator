@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-
-const PUBLIC = ["/login", "/signup"];
+import { isPublicPath, SESSION_COOKIE } from "@/lib/routes";
 
 /**
  * Sends visitors without a session cookie to the login page. This is only a convenience check;
@@ -8,9 +7,8 @@ const PUBLIC = ["/login", "/signup"];
  */
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  const hasSession = Boolean(req.cookies.get("bls_session")?.value);
-  if (PUBLIC.includes(pathname)) return NextResponse.next();
-  if (!hasSession) {
+  if (isPublicPath(pathname)) return NextResponse.next();
+  if (!req.cookies.get(SESSION_COOKIE)?.value) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;

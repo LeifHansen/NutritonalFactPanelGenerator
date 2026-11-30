@@ -1,6 +1,6 @@
 import { CalculationResult, FormulationInput, NutrientValueInput, calculateFormulation, Finding } from "../calculations/engine";
 import { dec } from "../decimal";
-import { NUTRIENTS, NutrientId } from "../nutrition/nutrients";
+import { NutrientId } from "../nutrition/nutrients";
 import { EnergyMethod } from "../regulatory/fda/calories";
 import { buildNutritionFacts, FDA_MANDATORY_ORDER, NutritionFactsResult } from "../regulatory/fda/nutritionFacts";
 import { BeverageCategory } from "../regulatory/fda/serving";
@@ -48,12 +48,15 @@ export interface DraftLine {
   profile?: IngredientProfile;
 }
 
+/** A saved revision as listed in the history. The snapshot itself is fetched only when restored. */
 export interface DraftRevision {
   revision: number;
   savedAt: string;
   note: string;
-  snapshot: Omit<FormulationDraft, "history">;
 }
+
+/** The stored working copy: a draft without its revision list. */
+export type WorkingCopy = Omit<FormulationDraft, "history">;
 
 export interface FormulationDraft {
   id: string;
@@ -124,6 +127,12 @@ export const UNIT_OPTIONS: { value: Unit; label: string }[] = [
 
 export const unitLabel = (u: Unit | "") => UNIT_OPTIONS.find((o) => o.value === u)?.label ?? u;
 
+export const ADDED_SUGAR_OPTIONS: { value: AddedSugarClass; label: string }[] = [
+  { value: "unknown", label: "Not classified yet" },
+  { value: "added", label: "Yes, added sugars" },
+  { value: "not_added", label: "No, not added sugars" },
+];
+
 export const newId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36);
 
@@ -146,7 +155,22 @@ export function emptyDraft(): FormulationDraft {
   };
 }
 
-const ENGINE_NUTRIENTS: NutrientId[] = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
+/** A new custom ingredient: every nutrient starts unknown, nothing defaults to zero. */
+export function blankProfile(name = ""): IngredientProfile {
+  return {
+    id: newId(),
+    name,
+    source: "custom",
+    addedSugar: "unknown",
+    verification: "user_provided",
+    nutrients: {},
+    revision: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Nutrients an ingredient record carries: every mandatory declaration except calories, which are calculated. */
+export const INGREDIENT_NUTRIENTS: NutrientId[] = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
 
 /** Applies the user's added-sugar classification when the source does not report added sugars. */
 export function resolveAddedSugars(p: IngredientProfile): NutrientValueInput | undefined {
@@ -162,6 +186,17 @@ export function resolveAddedSugars(p: IngredientProfile): NutrientValueInput | u
   return { amount: null, per: total?.per ?? { value: 100, unit: "g" }, status: "unknown" };
 }
 
+/** True when any nutrient the label needs is missing or unknown on this ingredient record. */
+export function hasUnknownNutrients(p: IngredientProfile): boolean {
+  return INGREDIENT_NUTRIENTS.some((n) => {
+    const v = n === "added_sugars" ? resolveAddedSugars(p) : p.nutrients[n];
+    return !v || v.status === "unknown";
+  });
+}
+
+/** The only draft fields the calculation reads. Product name, notes and similar never trigger a recalculation. */
+export type ComputeInput = Pick<FormulationDraft, "lines" | "finishedYield" | "container" | "category" | "energyMethod" | "labeling">;
+
 export interface DraftComputation {
   input: FormulationInput;
   facts: NutritionFactsResult | null;
@@ -176,7 +211,7 @@ export interface DraftComputation {
   labelingFindings: Finding[];
 }
 
-export function computeDraft(d: FormulationDraft): DraftComputation {
+export function computeDraft(d: ComputeInput): DraftComputation {
   const pre: Finding[] = [];
   const input: FormulationInput = {
     ingredients: d.lines.map((l) => {
@@ -219,7 +254,7 @@ export function computeDraft(d: FormulationDraft): DraftComputation {
   const massG: Record<string, string | null> = {};
   const formulaPercent: Record<string, string | null> = {};
   try {
-    const calc = calculateFormulation(valid, ENGINE_NUTRIENTS);
+    const calc = calculateFormulation(valid, INGREDIENT_NUTRIENTS);
     calculation = calc;
     for (const l of d.lines) massG[l.lineId] = calc.ingredientMassesG[l.lineId]?.toString() ?? null;
     const allMass = d.lines.every((l) => massG[l.lineId] !== null);
@@ -238,10 +273,7 @@ export function computeDraft(d: FormulationDraft): DraftComputation {
   const seen = new Set<string>();
   findings = findings.filter((f) => (seen.has(f.code + f.message) ? false : (seen.add(f.code + f.message), true)));
 
-  const complete = d.lines.filter((l) => l.profile && l.profile.verification !== "suggested_match" && ENGINE_NUTRIENTS.every((n) => {
-    const v = n === "added_sugars" ? resolveAddedSugars(l.profile!) : l.profile!.nutrients[n];
-    return v && v.status !== "unknown";
-  })).length;
+  const complete = d.lines.filter((l) => l.profile && l.profile.verification !== "suggested_match" && !hasUnknownNutrients(l.profile)).length;
 
   const statement = generateIngredientStatement(
     d.lines.filter((l) => l.profile).map((l) => ({
@@ -277,17 +309,3 @@ export function lineMassG(l: DraftLine): string | null {
     return null;
   }
 }
-
-export function snapshotRevision(d: FormulationDraft, note: string): FormulationDraft {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { history, ...snapshot } = d;
-  const revision = (d.history.at(-1)?.revision ?? 0) + 1;
-  return { ...d, history: [...d.history, { revision, savedAt: new Date().toISOString(), note, snapshot: JSON.parse(JSON.stringify(snapshot)) }] };
-}
-
-export function duplicateDraft(d: FormulationDraft): FormulationDraft {
-  const now = new Date().toISOString();
-  return { ...JSON.parse(JSON.stringify(d)), id: newId(), productName: `${d.productName || "Untitled"} (copy)`, createdAt: now, updatedAt: now, history: [] };
-}
-
-export const nutrientName = (n: NutrientId) => NUTRIENTS[n].name;

@@ -57,6 +57,10 @@ export interface Finding {
   nutrientId?: NutrientId;
 }
 
+const SEVERITY_RANK: Record<Severity, number> = { blocking: 0, warning: 1, info: 2 };
+/** Sort comparator: blocking first, then warnings, then information. */
+export const bySeverity = (a: Finding, b: Finding) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+
 export interface Contribution {
   lineId: string;
   name: string;

@@ -27,9 +27,6 @@ const ML_PER: Record<VolumeUnit, Dec> = {
   gal_us: dec("3785.411784"), // exact: 231 in^3
 };
 
-export const MASS_UNITS = Object.keys(GRAMS_PER) as MassUnit[];
-export const VOLUME_UNITS = Object.keys(ML_PER) as VolumeUnit[];
-
 export const isMassUnit = (u: string): u is MassUnit => u in GRAMS_PER;
 export const isVolumeUnit = (u: string): u is VolumeUnit => u in ML_PER;
 

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import type { z } from "zod";
 import { contextFromToken, SESSION_COOKIE, type AuthContext } from "./auth";
 import { getDb, type Db } from "./db";
-import { apiError } from "./rateLimit";
+import { clientKey, rateLimit } from "./rateLimit";
 import { canEdit } from "./repo";
 import { CATEGORY_OPTIONS } from "@/lib/formulation/draft";
 
@@ -15,7 +15,12 @@ export class HttpError extends Error {
   }
 }
 
-/** Mutating requests must come from this site (defense in depth on top of SameSite=Lax cookies). */
+const apiError = (status: number, code: string, message: string) => Response.json({ ok: false, error: { code, message } }, { status });
+
+/**
+ * Mutating requests must come from this site (defense in depth on top of SameSite=Lax cookies).
+ * `handle` runs this once for every route, so individual routes and helpers never repeat it.
+ */
 function checkOrigin(req: Request) {
   if (req.method === "GET" || req.method === "HEAD") return;
   const origin = req.headers.get("origin");
@@ -29,8 +34,7 @@ function checkOrigin(req: Request) {
   }
 }
 
-export async function requireAuth(req: Request, opts: { write?: boolean } = {}): Promise<{ db: Db; ctx: AuthContext }> {
-  checkOrigin(req);
+export async function requireAuth(opts: { write?: boolean } = {}): Promise<{ db: Db; ctx: AuthContext }> {
   const db = getDb();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const ctx = await contextFromToken(db, token);
@@ -40,7 +44,6 @@ export async function requireAuth(req: Request, opts: { write?: boolean } = {}):
 }
 
 export async function readJson<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
-  checkOrigin(req);
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > MAX_JSON_BYTES) throw new HttpError(413, "TOO_LARGE", "Request is too large.");
   const text = await req.text();
@@ -56,10 +59,19 @@ export async function readJson<T>(req: Request, schema: z.ZodType<T>): Promise<T
   return parsed.data;
 }
 
-/** Wraps a route handler so HttpErrors become JSON errors and nothing else leaks details. */
-export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
+/** Throws 429 once a client (by forwarded address) exceeds `limit` requests per window for this scope. */
+export function limitRequests(req: Request, scope: string, limit: number, windowMs: number, message: string) {
+  if (!rateLimit(`${scope}:${clientKey(req)}`, limit, windowMs)) throw new HttpError(429, "RATE_LIMITED", message);
+}
+
+/**
+ * Wraps every route handler: checks the request origin, turns HttpErrors into JSON errors and
+ * makes sure nothing else leaks details.
+ */
+export function handle<A extends [Request, ...unknown[]]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
     try {
+      checkOrigin(args[0]);
       return await fn(...args);
     } catch (e) {
       if (e instanceof HttpError) return apiError(e.status, e.code, e.message);

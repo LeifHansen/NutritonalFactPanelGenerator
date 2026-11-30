@@ -1,25 +1,34 @@
 "use client";
 import { Art } from "@/components/brand/Art";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Copy, Trash2 } from "lucide-react";
 import { FormulationDraft, CATEGORY_OPTIONS, computeDraft } from "@/lib/formulation/draft";
-import { ApiError, archiveDraft, duplicateDraft, listDrafts, restoreDraft } from "@/lib/formulation/api";
+import { archiveDraft, duplicateDraft, errorMessage, listDrafts, restoreDraft } from "@/lib/formulation/api";
 import { Badge, Button, EmptyState, Input, LinkButton, Loading } from "@/components/shared/ui";
 import { SampleProjectButton } from "./SampleProjectButton";
 
-export function useDrafts() {
+function useDrafts(limit?: number) {
   const [drafts, setDrafts] = useState<FormulationDraft[] | null>(null);
   const [error, setError] = useState("");
   const refresh = useCallback(() => {
-    listDrafts().then((d) => { setDrafts(d); setError(""); }).catch((e) => setError(e instanceof ApiError ? e.message : "Could not load formulations."));
-  }, []);
+    listDrafts(limit).then((d) => { setDrafts(d); setError(""); }).catch((e) => setError(errorMessage(e, "Could not load formulations.")));
+  }, [limit]);
   useEffect(refresh, [refresh]);
   return { drafts, error, refresh };
 }
 
+/**
+ * `limit` asks the server for only the most recent projects (the dashboard shows eight), so a
+ * large workspace is not downloaded to display a short list.
+ */
 export function FormulationList({ limit, showSearch = false, stage }: { limit?: number; showSearch?: boolean; stage?: "review" | "export" }) {
-  const { drafts, error, refresh } = useDrafts();
+  const { drafts, error, refresh } = useDrafts(limit);
+  // The calculation runs once per project when the list loads, not again on every keystroke in search.
+  const blockingCount = useMemo(
+    () => new Map((drafts ?? []).map((d) => [d.id, computeDraft(d).findings.filter((f) => f.severity === "blocking").length])),
+    [drafts],
+  );
   const [q, setQ] = useState("");
   const [archived, setArchived] = useState<{ id: string; name: string } | null>(null);
   const [actionError, setActionError] = useState("");
@@ -30,7 +39,7 @@ export function FormulationList({ limit, showSearch = false, stage }: { limit?: 
       await fn();
       refresh();
     } catch (e) {
-      setActionError(e instanceof ApiError ? e.message : "That did not work. Try again.");
+      setActionError(errorMessage(e, "That did not work. Try again."));
     }
   };
 
@@ -60,8 +69,7 @@ export function FormulationList({ limit, showSearch = false, stage }: { limit?: 
       ) : (
         <ul className="divide-y divide-line">
           {filtered.map((d) => {
-            const c = computeDraft(d);
-            const blocking = c.findings.filter((f) => f.severity === "blocking").length;
+            const blocking = blockingCount.get(d.id) ?? 0;
             const name = d.productName || "Untitled beverage";
             return (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

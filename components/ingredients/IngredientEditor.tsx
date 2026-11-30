@@ -1,13 +1,10 @@
 "use client";
 import { useState } from "react";
-import { IngredientProfile, AddedSugarClass, newId } from "@/lib/formulation/draft";
+import { ADDED_SUGAR_OPTIONS, INGREDIENT_NUTRIENTS, IngredientProfile, AddedSugarClass } from "@/lib/formulation/draft";
 import { NUTRIENTS, NutrientId, ValueStatus } from "@/lib/nutrition/nutrients";
-import { FDA_MANDATORY_ORDER } from "@/lib/regulatory/fda/nutritionFacts";
 import { Unit } from "@/lib/units";
 import { Button, Field, Input, Select } from "@/components/shared/ui";
 import { LabelingFields } from "./LabelingFields";
-
-const EDIT_NUTRIENTS: NutrientId[] = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
 
 const STATUS_OPTIONS: { value: ValueStatus; label: string }[] = [
   { value: "unknown", label: "Unknown" },
@@ -20,19 +17,6 @@ const STATUS_OPTIONS: { value: ValueStatus; label: string }[] = [
   { value: "below_detection_limit", label: "Below detection limit" },
   { value: "not_applicable", label: "Not applicable" },
 ];
-
-export function blankProfile(name = ""): IngredientProfile {
-  return {
-    id: newId(),
-    name,
-    source: "custom",
-    addedSugar: "unknown",
-    verification: "user_provided",
-    nutrients: {},
-    revision: 0,
-    updatedAt: new Date().toISOString(),
-  };
-}
 
 /**
  * Manual ingredient entry. Every nutrient starts as Unknown; the user enters a value with a
@@ -60,14 +44,14 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
     if (!(Number(basisValue) > 0)) return setError("The reference amount must be greater than zero.");
     if ((basisUnit === "mL" || basisUnit === "L") && !p.densityGPerMl) return setError("Values per volume need a density.");
     if (p.densityGPerMl && !(Number(p.densityGPerMl) > 0)) return setError("Density must be a positive number.");
-    for (const n of EDIT_NUTRIENTS) {
+    for (const n of INGREDIENT_NUTRIENTS) {
       const v = p.nutrients[n];
       if (v && v.amount !== null && (isNaN(Number(v.amount)) || Number(v.amount) < 0)) return setError(`${NUTRIENTS[n].name} must be a non-negative number.`);
       if (v && v.status !== "unknown" && v.status !== "explicit_zero" && v.status !== "not_applicable" && v.status !== "below_detection_limit" && v.amount === null)
         return setError(`${NUTRIENTS[n].name}: enter a value or set it to Unknown.`);
     }
     const nutrients: IngredientProfile["nutrients"] = {};
-    for (const n of EDIT_NUTRIENTS) {
+    for (const n of INGREDIENT_NUTRIENTS) {
       const v = p.nutrients[n];
       nutrients[n] = v ? { ...v, per: { value: basisValue, unit: basisUnit } } : { amount: null, per: { value: basisValue, unit: basisUnit }, status: "unknown" };
     }
@@ -89,9 +73,7 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
         </Field>
         <Field label="Are its sugars added sugars?">
           <Select value={p.addedSugar} onChange={(e) => setP({ ...p, addedSugar: e.target.value as AddedSugarClass })}>
-            <option value="unknown">Not classified yet</option>
-            <option value="added">Yes, added sugars</option>
-            <option value="not_added">No, not added sugars</option>
+            {ADDED_SUGAR_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>
         </Field>
         <Field label="Values are per">
@@ -116,7 +98,7 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
             </tr>
           </thead>
           <tbody>
-            {EDIT_NUTRIENTS.map((n) => {
+            {INGREDIENT_NUTRIENTS.map((n) => {
               const v = p.nutrients[n];
               return (
                 <tr key={n} className="border-t border-line">

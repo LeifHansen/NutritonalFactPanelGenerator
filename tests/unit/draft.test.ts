@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeDraft, emptyDraft, FormulationDraft, IngredientProfile, resolveAddedSugars, snapshotRevision, duplicateDraft } from "@/lib/formulation/draft";
+import { blankProfile, computeDraft, emptyDraft, FormulationDraft, hasUnknownNutrients, IngredientProfile, resolveAddedSugars } from "@/lib/formulation/draft";
 import type { NutrientValueInput } from "@/lib/calculations/engine";
 
 // SYNTHETIC profiles for tests only.
@@ -54,12 +54,20 @@ describe("formulation draft", () => {
     expect(c.facts?.finalExportAllowed).toBe(false);
   });
 
-  it("snapshots revisions and duplicates without sharing history", () => {
-    const d = snapshotRevision(draft(), "first");
-    expect(d.history[0]).toMatchObject({ revision: 1, note: "first" });
-    const copy = duplicateDraft(d);
-    expect(copy.id).not.toBe(d.id);
-    expect(copy.history).toEqual([]);
-    expect(copy.productName).toBe("Test (copy)");
+  it("treats a new ingredient as unknown until every label nutrient has data", () => {
+    expect(hasUnknownNutrients(blankProfile("New"))).toBe(true);
+    expect(hasUnknownNutrients(sugar)).toBe(false);
+    // Unclassified sugars leave added sugars unknown even when every other value is present.
+    expect(hasUnknownNutrients({ ...sugar, addedSugar: "unknown" })).toBe(true);
+  });
+
+  it("recalculates from the calculation fields only", () => {
+    const d = draft();
+    const { lines, finishedYield, container, category, energyMethod, labeling } = d;
+    const fromFields = computeDraft({ lines, finishedYield, container, category, energyMethod, labeling });
+    const other: FormulationDraft = { ...d, productName: "Renamed", brand: "Other", sku: "X-1", notes: "n" };
+    const renamed = computeDraft(other);
+    expect(JSON.stringify(fromFields.facts)).toBe(JSON.stringify(computeDraft(d).facts));
+    expect(JSON.stringify(renamed.facts)).toBe(JSON.stringify(fromFields.facts));
   });
 });

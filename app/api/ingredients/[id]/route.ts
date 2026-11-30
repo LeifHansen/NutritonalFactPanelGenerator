@@ -6,14 +6,14 @@ type Params = { params: Promise<{ id: string }> };
 
 /** All revisions, newest first. */
 export const GET = handle(async (req: Request, { params }: Params) => {
-  const { db, ctx } = await requireAuth(req);
+  const { db, ctx } = await requireAuth();
   const revisions = await getIngredientRevisions(db, ctx, (await params).id);
   if (!revisions) throw new HttpError(404, "NOT_FOUND", "Ingredient not found.");
   return Response.json({ ok: true, revisions });
 });
 
 export const DELETE = handle(async (req: Request, { params }: Params) => {
-  const { db, ctx } = await requireAuth(req, { write: true });
+  const { db, ctx } = await requireAuth({ write: true });
   if (!(await deleteIngredient(db, ctx, (await params).id))) throw new HttpError(404, "NOT_FOUND", "Ingredient not found.");
   return Response.json({ ok: true });
 });

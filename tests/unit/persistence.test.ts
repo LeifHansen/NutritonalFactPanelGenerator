@@ -3,9 +3,8 @@ import { createTestDb } from "../helpers/testDb";
 import type { Db } from "@/lib/server/db";
 import { AuthError, contextFromToken, createSession, destroySession, logIn, signUp, type AuthContext } from "@/lib/server/auth";
 import * as repo from "@/lib/server/repo";
-import { emptyDraft } from "@/lib/formulation/draft";
-import { blankProfile } from "@/components/ingredients/IngredientEditor";
-import { auditEvents } from "@/database/schema";
+import { blankProfile, emptyDraft } from "@/lib/formulation/draft";
+import { auditEvents, formulations, sessions } from "@/database/schema";
 import { eq } from "drizzle-orm";
 
 let db: Db;
@@ -50,6 +49,20 @@ describe("accounts and sessions", () => {
     expect(await contextFromToken(db, token)).not.toBeNull();
     await destroySession(db, token);
     expect(await contextFromToken(db, token)).toBeNull();
+  });
+
+  it("clears a user's expired sessions when a new one starts, and nobody else's", async () => {
+    const past = new Date(Date.now() - 60_000);
+    await db.insert(sessions).values([
+      { tokenHash: "expired-alice", userId: alice.userId, organizationId: alice.organizationId, expiresAt: past },
+      { tokenHash: "expired-bob", userId: bob.userId, organizationId: bob.organizationId, expiresAt: past },
+    ]);
+    await createSession(db, alice.userId, alice.organizationId);
+    const left = (await db.select({ tokenHash: sessions.tokenHash }).from(sessions)).map((s) => s.tokenHash);
+    expect(left).not.toContain("expired-alice");
+    expect(left).toContain("expired-bob");
+    // The session Alice signed up with is still valid and untouched.
+    expect((await db.select().from(sessions).where(eq(sessions.id, alice.sessionId)))).toHaveLength(1);
   });
 });
 
@@ -101,6 +114,16 @@ describe("formulations", () => {
     expect(loaded?.draft.brand).toBe("Example");
   });
 
+  it("stores the server-assigned id and timestamps in the working copy with a single write", async () => {
+    const client = { ...emptyDraft(), id: "client-made-id", productName: "Single write" };
+    const { draft } = await repo.createFormulation(db, alice, client);
+    expect(draft.id).not.toBe("client-made-id");
+    const [row] = await db.select().from(formulations).where(eq(formulations.id, draft.id));
+    expect(row.version).toBe(1);
+    expect(row.workingCopy).toMatchObject({ id: draft.id, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() });
+    expect(await repo.archiveFormulation(db, alice, draft.id)).toBe(true);
+  });
+
   it("snapshots revisions from the stored working copy", async () => {
     const [summary] = await repo.listFormulations(db, alice);
     const rev1 = await repo.createRevision(db, alice, summary.id, "First");
@@ -108,8 +131,16 @@ describe("formulations", () => {
     await repo.updateFormulation(db, alice, summary.id, { ...current!.draft, brand: "Changed" }, current!.version);
     const rev2 = await repo.createRevision(db, alice, summary.id, "Second");
     expect([rev1?.revision, rev2?.revision]).toEqual([1, 2]);
+    // The history lists revisions without their snapshots; each snapshot is read on demand.
     const loaded = await repo.getFormulation(db, alice, summary.id);
-    expect(loaded?.draft.history.map((h) => h.snapshot.brand)).toEqual(["Example", "Changed"]);
+    expect(loaded?.draft.history).toEqual([
+      { revision: 1, savedAt: expect.any(String), note: "First" },
+      { revision: 2, savedAt: expect.any(String), note: "Second" },
+    ]);
+    expect((await repo.getRevisionSnapshot(db, alice, summary.id, 1))?.brand).toBe("Example");
+    expect((await repo.getRevisionSnapshot(db, alice, summary.id, 2))?.brand).toBe("Changed");
+    expect(await repo.getRevisionSnapshot(db, alice, summary.id, 3)).toBeNull();
+    expect(await repo.getRevisionSnapshot(db, alice, summary.id, 1.5)).toBeNull();
   });
 
   it("isolates formulations between organizations", async () => {
@@ -118,6 +149,7 @@ describe("formulations", () => {
     expect(await repo.getFormulation(db, bob, summary.id)).toBeNull();
     expect(await repo.updateFormulation(db, bob, summary.id, emptyDraft(), 1)).toMatchObject({ ok: false, reason: "not_found" });
     expect(await repo.createRevision(db, bob, summary.id, "x")).toBeNull();
+    expect(await repo.getRevisionSnapshot(db, bob, summary.id, 1)).toBeNull();
     expect(await repo.duplicateFormulation(db, bob, summary.id)).toBeNull();
     expect(await repo.archiveFormulation(db, bob, summary.id)).toBe(false);
     expect(await repo.restoreFormulation(db, bob, summary.id)).toBe(false);
@@ -136,6 +168,22 @@ describe("formulations", () => {
     expect((await repo.listFormulations(db, alice)).map((s) => s.id)).not.toContain(copy!.draft.id);
     expect(await repo.restoreFormulation(db, alice, copy!.draft.id)).toBe(true);
     expect((await repo.listFormulations(db, alice)).map((s) => s.id)).toContain(copy!.draft.id);
+  });
+
+  it("hides revision snapshots while the formulation is archived", async () => {
+    const [summary] = (await repo.listFormulations(db, alice)).filter((s) => s.productName === "Lemon Lime");
+    expect(await repo.archiveFormulation(db, alice, summary.id)).toBe(true);
+    expect(await repo.getRevisionSnapshot(db, alice, summary.id, 1)).toBeNull();
+    expect(await repo.restoreFormulation(db, alice, summary.id)).toBe(true);
+    expect(await repo.getRevisionSnapshot(db, alice, summary.id, 1)).not.toBeNull();
+  });
+
+  it("limits the list to the most recently updated formulations", async () => {
+    const all = await repo.listFormulations(db, alice);
+    expect(all.length).toBeGreaterThan(1);
+    const [newest] = await repo.listFormulations(db, alice, 1);
+    expect(newest.id).toBe(all[0].id);
+    expect(await repo.listFormulations(db, alice, 1)).toHaveLength(1);
   });
 
   it("writes audit events scoped to the organization", async () => {

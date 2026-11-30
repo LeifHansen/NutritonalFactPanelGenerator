@@ -1,7 +1,7 @@
 /**
  * Minimal TTL cache. The default is in-process memory, which is enough for a single
- * self-hosted instance. A Postgres-backed implementation (usda_food_cache table) can be
- * swapped in behind the same interface when the database layer lands.
+ * self-hosted instance. A shared implementation (for example a Postgres table) can be swapped in
+ * behind the same interface before running more than one instance.
  */
 export interface TtlCache {
   get<T>(key: string): T | undefined;

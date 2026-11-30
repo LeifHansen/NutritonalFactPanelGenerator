@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
-import { ApiError, createDraft } from "@/lib/formulation/api";
+import { createDraft, errorMessage } from "@/lib/formulation/api";
 import { sampleDraft } from "@/lib/formulation/sample";
 import { Button } from "@/components/shared/ui";
 
@@ -16,7 +16,7 @@ export function SampleProjectButton({ variant = "secondary" }: { variant?: "seco
       const { draft } = await createDraft(sampleDraft());
       window.location.assign(`/formulations/${draft.id}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not create the sample project.");
+      setError(errorMessage(e, "Could not create the sample project."));
       setBusy(false);
     }
   };

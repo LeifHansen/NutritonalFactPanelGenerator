@@ -9,14 +9,14 @@ type Params = { params: Promise<{ id: string }> };
 const notFound = () => new HttpError(404, "NOT_FOUND", "Formulation not found.");
 
 export const GET = handle(async (req: Request, { params }: Params) => {
-  const { db, ctx } = await requireAuth(req);
+  const { db, ctx } = await requireAuth();
   const found = await getFormulation(db, ctx, (await params).id);
   if (!found) throw notFound();
   return Response.json({ ok: true, ...found });
 });
 
 export const PUT = handle(async (req: Request, { params }: Params) => {
-  const { db, ctx } = await requireAuth(req, { write: true });
+  const { db, ctx } = await requireAuth({ write: true });
   const { draft, expectedVersion } = await readJson(req, updateFormulationSchema);
   assertSelectableCategory(draft.category);
   const result = await updateFormulation(db, ctx, (await params).id, draft as unknown as FormulationDraft, expectedVersion);
@@ -27,7 +27,7 @@ export const PUT = handle(async (req: Request, { params }: Params) => {
 
 /** Archive (reversible with POST …/restore). */
 export const DELETE = handle(async (req: Request, { params }: Params) => {
-  const { db, ctx } = await requireAuth(req, { write: true });
+  const { db, ctx } = await requireAuth({ write: true });
   if (!(await archiveFormulation(db, ctx, (await params).id))) throw notFound();
   return Response.json({ ok: true });
 });

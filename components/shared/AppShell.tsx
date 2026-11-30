@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Citrus, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { isPublicPath } from "@/lib/routes";
 import { AccountMenu } from "./AccountMenu";
 import { cx } from "./ui";
 
@@ -12,7 +13,6 @@ const LINKS = [
   { href: "/formulations", label: "Projects", Icon: FlaskConical },
   { href: "/ingredients", label: "Ingredients", Icon: Citrus },
 ];
-const PUBLIC = ["/login", "/signup"];
 const COLLAPSE_KEY = "bls.nav.collapsed";
 
 function Wordmark() {
@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (PUBLIC.includes(path)) {
+  if (isPublicPath(path)) {
     return (
       <div className="min-h-screen">
         <header className="app-chrome flex h-16 items-center px-4"><Wordmark /></header>

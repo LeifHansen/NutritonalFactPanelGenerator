@@ -3,16 +3,10 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import type { UsdaFoodNormalized } from "@/services/usda/mapping";
 import { IngredientProfile, newId } from "@/lib/formulation/draft";
+import { getUsdaFood, searchUsda, type UsdaHit } from "@/lib/formulation/api";
 import { Badge, Button, Input } from "@/components/shared/ui";
 
-interface Hit {
-  fdcId: number;
-  description: string;
-  dataType: string;
-  brandOwner?: string;
-}
-
-export function usdaToProfile(food: UsdaFoodNormalized, name: string): IngredientProfile {
+function usdaToProfile(food: UsdaFoodNormalized, name: string): IngredientProfile {
   return {
     id: newId(),
     name,
@@ -34,7 +28,7 @@ export function usdaToProfile(food: UsdaFoodNormalized, name: string): Ingredien
 export function UsdaSearch({ initialQuery = "", onPick }: { initialQuery?: string; onPick: (p: IngredientProfile) => void }) {
   const [q, setQ] = useState(initialQuery);
   const [branded, setBranded] = useState(false);
-  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [hits, setHits] = useState<UsdaHit[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number | "search" | null>(null);
 
@@ -42,11 +36,7 @@ export function UsdaSearch({ initialQuery = "", onPick }: { initialQuery?: strin
     setBusy("search");
     setError("");
     try {
-      const types = branded ? "Foundation,SR Legacy,Branded" : "Foundation,SR Legacy";
-      const res = await fetch(`/api/ingredients/usda/search?q=${encodeURIComponent(q)}&types=${encodeURIComponent(types)}`);
-      const body = await res.json();
-      if (!body.ok) throw new Error(body.error?.message ?? "Search failed.");
-      setHits(body.results);
+      setHits(await searchUsda(q, branded ? ["Foundation", "SR Legacy", "Branded"] : ["Foundation", "SR Legacy"]));
     } catch (e) {
       setError((e as Error).message);
       setHits(null);
@@ -55,14 +45,11 @@ export function UsdaSearch({ initialQuery = "", onPick }: { initialQuery?: strin
     }
   };
 
-  const pick = async (h: Hit) => {
+  const pick = async (h: UsdaHit) => {
     setBusy(h.fdcId);
     setError("");
     try {
-      const res = await fetch(`/api/ingredients/usda/${h.fdcId}`);
-      const body = await res.json();
-      if (!body.ok) throw new Error(body.error?.message ?? "Could not load that food.");
-      onPick(usdaToProfile(body.food, h.description));
+      onPick(usdaToProfile(await getUsdaFood(h.fdcId), h.description));
     } catch (e) {
       setError((e as Error).message);
     } finally {
