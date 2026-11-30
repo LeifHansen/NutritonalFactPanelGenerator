@@ -15,5 +15,5 @@ export default function NewFormulation() {
       .then(({ draft }) => router.replace(`/formulations/${draft.id}`))
       .catch((e) => setError(e instanceof ApiError ? e.message : "Could not create the formulation."));
   }, [router]);
-  return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p className="text-sm text-slate-500">Creating formulation…</p>;
+  return error ? <p role="alert" className="text-sm text-danger">{error}</p> : <p className="text-sm text-muted">Creating formulation…</p>;
 }

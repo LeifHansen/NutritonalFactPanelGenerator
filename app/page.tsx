@@ -1,23 +1,19 @@
 import Link from "next/link";
-import { FileUp, FlaskConical, Plus } from "lucide-react";
+import { FileUp, Plus } from "lucide-react";
 import { FormulationList } from "@/components/formulation/FormulationList";
-import { Card } from "@/components/shared/ui";
+import { SampleProjectButton } from "@/components/formulation/SampleProjectButton";
+import { Hero, WorkflowTiles } from "@/components/brand/Hero";
+import { Card, LinkButton } from "@/components/shared/ui";
 
 export default function Dashboard() {
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">Batch sheet to label</h1>
-          <p className="text-sm text-slate-600">Upload a batch sheet, verify the ingredients, configure the packaging, and review the Nutrition Facts values.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/formulations/new" className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-800"><Plus className="h-4 w-4" />Create new beverage</Link>
-          <Link href="/formulations/new" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"><FileUp className="h-4 w-4" />Upload batch sheet</Link>
-          <Link href="/ingredients" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"><FlaskConical className="h-4 w-4" />Add ingredient</Link>
-        </div>
-      </div>
-      <Card title="Recent formulations" actions={<Link href="/formulations" className="text-xs text-teal-700 hover:underline">All formulations</Link>}>
+      <Hero>
+        <LinkButton href="/formulations/new" className="border-2 border-ink bg-lemon text-ink shadow-[0_2px_0_0_var(--color-ink)] hover:bg-lemon-soft"><Plus className="h-4 w-4" aria-hidden />Start a new batch</LinkButton>
+        <Link href="/formulations/new" className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border-2 border-canvas/70 px-3.5 py-1.5 text-sm font-medium text-canvas hover:bg-white/10 pointer-coarse:min-h-11"><FileUp className="h-4 w-4" aria-hidden />Upload batch sheet</Link>
+      </Hero>
+      <WorkflowTiles />
+      <Card kicker="Projects" title="Recent batches" actions={<><SampleProjectButton variant="ghost" /><LinkButton href="/formulations" size="sm" variant="ghost">All projects</LinkButton></>}>
         <FormulationList limit={8} />
       </Card>
     </div>

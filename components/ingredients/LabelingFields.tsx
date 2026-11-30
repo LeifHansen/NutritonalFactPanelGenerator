@@ -37,7 +37,7 @@ export function LabelingFields({ p, onChange }: { p: IngredientProfile; onChange
         </Field>
       </div>
       <fieldset>
-        <legend className="mb-1 text-xs font-medium text-slate-600">Major allergens (from the supplier allergen statement)</legend>
+        <legend className="mb-1 text-xs font-medium text-muted">Major allergens (from the supplier allergen statement)</legend>
         <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
           {ALLERGENS.map((a) => {
             const v = p.allergens?.[a.id] ?? { status: "unknown" as AllergenStatus };

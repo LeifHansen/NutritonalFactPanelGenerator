@@ -1,10 +1,115 @@
 @import "tailwindcss";
 
-@theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+/*
+ * Fruit Stand Modern design tokens (public/design/UX-THEME.md).
+ * Contrast checked (WCAG 2.2): ink/canvas 13.3, muted/canvas 5.8, white/primary 7.9,
+ * ink/lemon 10.1, white/cherry-deep 5.5, danger/white 7.3, warning/warning-soft 6.2,
+ * control borders (line-strong) 3.9:1 against white.
+ * Decorative cherry red (#E63B35) is never used for text or as an error signal.
+ * The Nutrition Facts label does not use any of these tokens: it is rendered black on white.
+ */
+@theme {
+  --color-canvas: #fff5df;
+  --color-canvas-deep: #f7e9c8;
+  --color-surface: #ffffff;
+  --color-ink: #202b35;
+  --color-muted: #58616c;
+  --color-line: #d9cdb5;
+  --color-line-strong: #8a7f69;
+  --color-primary: #244ba8;
+  --color-primary-strong: #1b3a85;
+  --color-primary-soft: #e6ecf8;
+  --color-lemon: #ffd43b;
+  --color-lemon-soft: #fff1b8;
+  --color-cherry: #e63b35;
+  --color-cherry-deep: #c62d28;
+  --color-orchard: #327848;
+  --color-warning: #805000;
+  --color-warning-soft: #fff3d6;
+  --color-danger: #a32626;
+  --color-danger-soft: #fbe9e7;
+  --color-success: #2c6b40;
+  --color-success-soft: #e5f2e8;
+  --color-focus: #244ba8;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
+}
+
+html {
+  font-size: 100%;
 }
 
 body {
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 50, "WONK" 1;
+}
+
+/* Quantities line up in tables and summaries. */
+.tabular,
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Restrained halftone texture for decorative areas only. */
+.halftone {
+  background-image: radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px);
+  background-size: 10px 10px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 50;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.skip-link:focus {
+  top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print: only the content marked for print (label preview, report) and no app chrome. */
+@media print {
+  body {
+    background: #fff;
+  }
+  .no-print,
+  .app-chrome {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
 }

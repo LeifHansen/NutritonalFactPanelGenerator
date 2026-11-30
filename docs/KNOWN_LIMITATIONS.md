@@ -18,5 +18,8 @@ Current limits:
 - **Ingredient deletion has no undo** (the ingredient is soft-deleted and its versions are kept; formulations keep their own snapshot). Formulation deletion is an archive with Undo.
 - **USDA integration is fixture-tested only.** The build sandbox cannot reach api.nal.usda.gov; check it once with a real key.
 - PDF batch sheets and dual-column labels are not supported.
+- **Jurisdiction** is fixed to US FDA conventional beverages. TTB, state hemp/cannabis and non-US rule sets are listed as planned and cannot be selected.
+- **Accessibility:** automated axe checks (WCAG 2.2 A/AA rules) pass on the dashboard, every workspace stage and the ingredient library, and keyboard flows are covered by end-to-end tests. A manual screen-reader pass (VoiceOver/NVDA) has not been done yet.
+- The ingredient table scrolls sideways inside its card on narrow screens (by design); the page itself does not scroll horizontally at 320, 768, 1024 or 1440 px.
 
 Regulatory rules flagged for qualified review are listed in `docs/IMPLEMENTATION_PLAN.md` §5. Generated output is never represented as FDA-approved or guaranteed compliant. All demo/test data in `tests/fixtures` is synthetic.

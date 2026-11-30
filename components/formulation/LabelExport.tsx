@@ -50,20 +50,20 @@ export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; 
     <>
       <Card title="Nutrition Facts label" actions={status.final ? <Badge tone="green">Final export available</Badge> : <Badge tone="amber">{draft.isSample ? "Sample data" : "Draft only"}</Badge>}>
         {!comp.facts ? (
-          <p className="text-sm text-slate-500">The label appears once ingredients, the batch yield and the container are set.</p>
+          <p className="text-sm text-muted">The label appears once ingredients, the batch yield and the container are set.</p>
         ) : (
           <div className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)]">
-            <div className="overflow-auto rounded-md border border-slate-200 bg-white p-3">
+            <div tabIndex={0} role="region" aria-label="Label artwork" className="overflow-auto rounded-md border border-line bg-white p-3">
               {label && <div aria-label="Nutrition Facts label preview" dangerouslySetInnerHTML={{ __html: label.svg }} />}
             </div>
             <div className="space-y-3 text-sm">
               <Field label="Panel width (inches)" hint={`Standard vertical format. Minimum ${MIN_WIDTH_IN} in. Height follows the content: ${label ? (label.panelHeightPt / 72).toFixed(2) : "—"} in.`}>
                 <Input inputMode="decimal" className="w-28" value={widthText} onChange={(e) => setLabeling({ labelWidthIn: e.target.value })} />
               </Field>
-              {!widthValid && <p className="text-red-700">Enter a width between 0 and 12 inches.</p>}
-              {pre?.errors.map((e, i) => <p key={i} className="text-red-700">{e}</p>)}
+              {!widthValid && <p className="text-danger">Enter a width between 0 and 12 inches.</p>}
+              {pre?.errors.map((e, i) => <p key={i} className="text-danger">{e}</p>)}
               {!status.final && (
-                <p className="rounded-md bg-amber-50 p-2 text-amber-900">
+                <p className="rounded-md bg-warning-soft p-2 text-warning">
                   {draft.isSample ? "This is a fictional sample project, so every export is marked SAMPLE." : "Exports carry a DRAFT band above the panel until the blocking issues in Review are resolved."}
                 </p>
               )}
@@ -73,8 +73,8 @@ export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; 
                 <Button disabled={!label || busy !== null} onClick={() => run("png300", async () => downloadBlob(`${base}${status.suffix}_nutrition_facts_300dpi.png`, await svgToPng(label!.svg, label!.widthPt, label!.heightPt, 300)))}><Download className="h-4 w-4" />PNG 300 DPI</Button>
                 <Button disabled={!label || busy !== null} onClick={() => run("png600", async () => downloadBlob(`${base}${status.suffix}_nutrition_facts_600dpi.png`, await svgToPng(label!.svg, label!.widthPt, label!.heightPt, 600)))}><Download className="h-4 w-4" />PNG 600 DPI</Button>
               </div>
-              {error && <p className="text-red-700">{error}</p>}
-              <p className="text-xs text-slate-500">Typography and rule weights follow 21 CFR 101.9(d) as encoded in this app and still need verification by a reviewer. Check a printed proof at actual size before use.</p>
+              {error && <p className="text-danger">{error}</p>}
+              <p className="text-xs text-muted">Typography and rule weights follow 21 CFR 101.9(d) as encoded in this app and still need verification by a reviewer. Check a printed proof at actual size before use.</p>
             </div>
           </div>
         )}
@@ -83,28 +83,28 @@ export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; 
       <Card title="Ingredient statement and allergens">
         <div className="space-y-4 text-sm">
           <div>
-            <p className="mb-1 text-xs font-medium text-slate-600">Generated (descending order of predominance by weight)</p>
-            <p className="rounded-md border border-slate-200 bg-white p-2">{comp.statement.text ?? <span className="text-slate-500">Not available yet.</span>}</p>
-            {comp.statement.excluded.length > 0 && <p className="mt-1 text-xs text-slate-600">Not declared: {comp.statement.excluded.map((e) => `${e.name} (${e.reason})`).join("; ")}</p>}
+            <p className="mb-1 text-xs font-medium text-muted">Generated (descending order of predominance by weight)</p>
+            <p className="rounded-md border border-line bg-white p-2">{comp.statement.text ?? <span className="text-muted">Not available yet.</span>}</p>
+            {comp.statement.excluded.length > 0 && <p className="mt-1 text-xs text-muted">Not declared: {comp.statement.excluded.map((e) => `${e.name} (${e.reason})`).join("; ")}</p>}
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={Boolean(draft.labeling?.twoPercentRule)} onChange={(e) => setLabeling({ twoPercentRule: e.target.checked })} />
             Group ingredients at 2% or less after &quot;Contains 2% or less of&quot; (21 CFR 101.4(a)(2))
           </label>
           <Field label="Statement used on the label (optional edit)" hint="Edits are kept, reported in the calculation report, and flagged when they differ from the generated text.">
-            <textarea className="w-full rounded-md border border-slate-300 p-2 text-sm" rows={3} value={draft.labeling?.statementOverride ?? ""} placeholder={comp.statement.text ?? ""} onChange={(e) => setLabeling({ statementOverride: e.target.value })} />
+            <textarea className="w-full rounded-md border border-line-strong p-2 text-sm" rows={3} value={draft.labeling?.statementOverride ?? ""} placeholder={comp.statement.text ?? ""} onChange={(e) => setLabeling({ statementOverride: e.target.value })} />
           </Field>
           <div>
-            <p className="mb-1 text-xs font-medium text-slate-600">Allergen declaration</p>
-            <p className="rounded-md border border-slate-200 bg-white p-2">{comp.allergens.statement ?? "No major allergens declared by the ingredient records."}</p>
+            <p className="mb-1 text-xs font-medium text-muted">Allergen declaration</p>
+            <p className="rounded-md border border-line bg-white p-2">{comp.allergens.statement ?? "No major allergens declared by the ingredient records."}</p>
             {comp.allergens.unknown.length > 0 && (
-              <ul className="mt-2 space-y-1 text-amber-900">
+              <ul className="mt-2 space-y-1 text-warning">
                 {comp.allergens.unknown.map((u) => <li key={u.lineId}><b>{u.name}</b>: allergen status unknown ({u.allergens.length === 9 ? "all nine" : u.allergens.join(", ")})</li>)}
               </ul>
             )}
-            <p className="mt-1 text-xs text-slate-500">Precautionary (&quot;may contain&quot;) statements are not generated; they need a manufacturing risk assessment.</p>
+            <p className="mt-1 text-xs text-muted">Precautionary (&quot;may contain&quot;) statements are not generated; they need a manufacturing risk assessment.</p>
           </div>
-          {labelingBlocking.length > 0 && <ul className="space-y-1 text-red-700">{labelingBlocking.map((f, i) => <li key={i}>{f.message}</li>)}</ul>}
+          {labelingBlocking.length > 0 && <ul className="space-y-1 text-danger">{labelingBlocking.map((f, i) => <li key={i}>{f.message}</li>)}</ul>}
           <div className="flex flex-wrap gap-2">
             <Button disabled={!statementUsed} onClick={() => downloadText(`${base}${status.suffix || (labelingBlocking.length ? "_DRAFT" : "")}_ingredients_allergens.txt`, "text/plain", [status.note || (labelingBlocking.length ? "DRAFT – UNRESOLVED ISSUES" : ""), statementUsed ?? "", comp.allergens.statement ?? ""].filter(Boolean).join("\n\n"))}><Download className="h-4 w-4" />Statement (TXT)</Button>
           </div>
@@ -113,7 +113,7 @@ export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; 
 
       <Card title="Calculation report">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p className="w-full text-slate-600">Every input, source, conversion, contribution and rounding rule, so a reviewer can reproduce the label values.</p>
+          <p className="w-full text-muted">Every input, source, conversion, contribution and rounding rule, so a reviewer can reproduce the label values.</p>
           <Button onClick={() => downloadText(`${base}${status.suffix}_calculation_report.html`, "text/html", reportHtml())}><FileText className="h-4 w-4" />Download report (HTML)</Button>
           <Button onClick={() => {
             const w = window.open("", "_blank");

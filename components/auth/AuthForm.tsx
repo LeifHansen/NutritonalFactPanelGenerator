@@ -35,7 +35,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-sm space-y-4 rounded-lg border border-slate-200 bg-white p-6" noValidate>
+    <form onSubmit={submit} className="mx-auto max-w-sm space-y-4 rounded-lg border border-line bg-white p-6" noValidate>
       <h1 className="text-lg font-semibold">{mode === "login" ? "Log in" : "Create your workspace"}</h1>
       {mode === "signup" && (
         <>
@@ -47,10 +47,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <Field label="Password" hint={mode === "signup" ? "At least 10 characters" : undefined}>
         <Input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "signup" ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <Button type="submit" variant="primary" disabled={busy} className="w-full justify-center">{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</Button>
-      <p className="text-sm text-slate-600">
-        {mode === "login" ? <>New here? <Link className="text-teal-700 underline" href="/signup">Create an account</Link></> : <>Already have an account? <Link className="text-teal-700 underline" href="/login">Log in</Link></>}
+      <p className="text-sm text-muted">
+        {mode === "login" ? <>New here? <Link className="text-primary underline" href="/signup">Create an account</Link></> : <>Already have an account? <Link className="text-primary underline" href="/login">Log in</Link></>}
       </p>
     </form>
   );
