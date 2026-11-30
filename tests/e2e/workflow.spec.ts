@@ -63,6 +63,25 @@ test("batch sheet to reviewed nutrition values", async ({ page }) => {
   // Step 5: revision + export
   await page.getByRole("button", { name: "Continue to Export" }).click();
   await expect(page.getByText(/Passed all implemented checks/)).toBeVisible();
+  // Label artwork, ingredient statement and allergens
+  const preview = page.getByLabel("Nutrition Facts label preview");
+  await expect(preview).toContainText("Includes 9g Added Sugars");
+  await expect(page.getByText("Final export available")).toBeVisible();
+  await expect(page.getByText(/Ingredients: Filtered water \(synthetic\), Cane sugar \(synthetic\)/)).toBeVisible();
+  await expect(page.getByText(/allergen status unknown/).first()).toBeVisible();
+  const svgDl = page.waitForEvent("download");
+  await page.getByRole("button", { name: "SVG", exact: true }).click();
+  expect((await svgDl).suggestedFilename()).toBe("Lemon_Lime_Sparkling_Water_SYNTHETIC_TEST_DATA_nutrition_facts.svg");
+  const pngDl = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PNG 300 DPI" }).click();
+  expect((await pngDl).suggestedFilename()).toMatch(/_300dpi\.png$/);
+  const pdfDl = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PDF (vector)" }).click();
+  const pdf = await pdfDl;
+  expect(pdf.suggestedFilename()).toMatch(/nutrition_facts\.pdf$/);
+  const reportDl = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download report (HTML)" }).click();
+  expect((await reportDl).suggestedFilename()).toMatch(/_calculation_report\.html$/);
   await page.getByRole("button", { name: "Save revision" }).click();
   await expect(page.getByText(/Rev 1/)).toBeVisible();
   const dl = page.waitForEvent("download");

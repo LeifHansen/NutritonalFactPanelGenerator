@@ -5,6 +5,7 @@ import { NUTRIENTS, NutrientId, ValueStatus } from "@/lib/nutrition/nutrients";
 import { FDA_MANDATORY_ORDER } from "@/lib/regulatory/fda/nutritionFacts";
 import { Unit } from "@/lib/units";
 import { Button, Field, Input, Select } from "@/components/shared/ui";
+import { LabelingFields } from "./LabelingFields";
 
 const EDIT_NUTRIENTS: NutrientId[] = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
 
@@ -138,6 +139,11 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
         </table>
         <p className="mt-2 text-xs text-slate-500">Leave a nutrient as Unknown if you do not have data. Unknown values block the final label; they are never treated as zero.</p>
       </div>
+
+      <details className="rounded-md border border-slate-200 bg-white p-3" open={Boolean(p.allergens || p.role)}>
+        <summary className="cursor-pointer text-sm font-medium">Labeling: ingredient statement and allergens</summary>
+        <div className="mt-3"><LabelingFields p={p} onChange={setP} /></div>
+      </details>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-2">
