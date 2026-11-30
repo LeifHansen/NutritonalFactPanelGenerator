@@ -1,3 +1,4 @@
+import { handle, requireAuth } from "@/lib/server/http";
 import { parseDelimitedText } from "@/lib/imports/batchSheet";
 import { MAX_UPLOAD_BYTES, readXlsx, validateUpload } from "@/lib/imports/xlsx";
 import { apiError, clientKey, rateLimit } from "@/lib/server/rateLimit";
@@ -5,7 +6,7 @@ import { apiError, clientKey, rateLimit } from "@/lib/server/rateLimit";
 export const runtime = "nodejs";
 
 /** POST multipart/form-data with `file` → { ok, sheets: SheetGrid[] }. Nothing is stored. */
-export async function POST(req: Request) {
+async function post(req: Request) {
   if (!rateLimit(`import:${clientKey(req)}`, 30, 60_000)) return apiError(429, "RATE_LIMITED", "Too many uploads. Try again in a minute.");
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > MAX_UPLOAD_BYTES + 64 * 1024) return apiError(413, "TOO_LARGE", "File is larger than 5 MB.");
@@ -28,3 +29,8 @@ export async function POST(req: Request) {
     return apiError(400, "UNREADABLE", "The file could not be read. Check that it is a valid .xlsx or .csv file.");
   }
 }
+
+export const POST = handle(async (req: Request) => {
+  await requireAuth(req);
+  return post(req);
+});

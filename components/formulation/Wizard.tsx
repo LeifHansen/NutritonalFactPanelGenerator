@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, CircleAlert, Copy, Info, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, CloudOff, Copy, Info, Loader2, Plus, Trash2 } from "lucide-react";
 import {
   CATEGORY_OPTIONS, CONTAINER_PRESETS, CONTAINER_TYPES, DraftLine, FormulationDraft, IngredientProfile, UNIT_OPTIONS,
-  computeDraft, lineMassG, newId, resolveAddedSugars, snapshotRevision,
+  computeDraft, lineMassG, newId, resolveAddedSugars,
 } from "@/lib/formulation/draft";
-import { getDraft, listIngredients, saveDraft, saveIngredient } from "@/lib/formulation/storage";
+import { ApiError, getDraft, listIngredients, saveDraft, saveIngredient, saveRevision } from "@/lib/formulation/api";
 import { ImportLine, ImportPreview, sanitizeCsvCell } from "@/lib/imports/batchSheet";
 import type { Finding } from "@/lib/calculations/engine";
 import { NUTRIENTS, NutrientId } from "@/lib/nutrition/nutrients";
@@ -32,32 +32,124 @@ const fmt = (v: string | null | undefined, dp = 2) => {
   }
 };
 
+type SaveState = "saved" | "saving" | "error" | "conflict";
+
+/** Everything the server stores for the working copy; history and timestamps do not count as edits. */
+const workingKey = (d: FormulationDraft) => {
+  const { history: _h, updatedAt: _u, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return JSON.stringify(rest);
+};
+
+/**
+ * Autosave with optimistic concurrency. Saves run one at a time; edits made while a save is in
+ * flight are coalesced into the next save. A version conflict stops autosave until reload.
+ */
+function useAutosave(draft: FormulationDraft | null) {
+  const version = useRef(0);
+  const lastSaved = useRef("");
+  const pending = useRef<FormulationDraft | null>(null);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const stateRef = useRef<SaveState>("saved");
+  const [state, setStateRaw] = useState<SaveState>("saved");
+  const [message, setMessage] = useState("");
+  const setState = (s: SaveState) => { stateRef.current = s; setStateRaw(s); };
+
+  const loop = useCallback(async () => {
+    while (pending.current) {
+      const d = pending.current;
+      pending.current = null;
+      const key = workingKey(d);
+      if (key === lastSaved.current) continue;
+      setState("saving");
+      try {
+        const r = await saveDraft(d, version.current);
+        version.current = r.version;
+        lastSaved.current = key;
+        setState("saved");
+      } catch (e) {
+        const conflict = e instanceof ApiError && e.status === 409;
+        // Keep the unsaved edit for Retry (and the leave-page warning) unless it can never apply.
+        pending.current = conflict ? null : d;
+        setState(conflict ? "conflict" : "error");
+        setMessage(e instanceof ApiError ? e.message : "Could not save.");
+        return;
+      }
+    }
+  }, []);
+
+  const queue = useCallback((d: FormulationDraft) => {
+    if (stateRef.current === "conflict") return;
+    pending.current = d;
+    if (!inFlight.current) {
+      inFlight.current = loop().finally(() => { inFlight.current = null; });
+    }
+  }, [loop]);
+
+  /** Saves immediately and waits. Resolves to true when the server has the latest working copy. */
+  const flush = useCallback(async (d: FormulationDraft) => {
+    queue(d);
+    while (inFlight.current) await inFlight.current;
+    return stateRef.current === "saved";
+  }, [queue]);
+
+  const init = useCallback((d: FormulationDraft, v: number) => {
+    version.current = v;
+    lastSaved.current = workingKey(d);
+  }, []);
+
+  useEffect(() => {
+    if (!draft || !lastSaved.current) return;
+    if (workingKey(draft) === lastSaved.current) return;
+    const t = setTimeout(() => queue(draft), 600);
+    return () => clearTimeout(t);
+  }, [draft, queue]);
+
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (stateRef.current !== "saved" || pending.current) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  const retry = () => draft && queue(draft);
+  return { state, message, init, flush, retry };
+}
+
+function SaveStatus({ state, message, retry }: { state: SaveState; message: string; retry: () => void }) {
+  return (
+    <div role="status" aria-live="polite" className="flex items-center gap-1.5 text-xs">
+      {state === "saving" && <><Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />Saving…</>}
+      {state === "saved" && <><Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden />All changes saved</>}
+      {state === "error" && <><CloudOff className="h-3.5 w-3.5 text-red-700" aria-hidden /><span className="text-red-700">Not saved. {message}</span><Button variant="ghost" onClick={retry}>Retry</Button></>}
+      {state === "conflict" && <><CircleAlert className="h-3.5 w-3.5 text-red-700" aria-hidden /><span className="text-red-700">{message}</span><Button variant="ghost" onClick={() => window.location.reload()}>Reload</Button></>}
+    </div>
+  );
+}
+
 export function Wizard({ id }: { id: string }) {
   const [draft, setDraft] = useState<FormulationDraft | null>(null);
   const [step, setStep] = useState(0);
-  const [notFound, setNotFound] = useState(false);
-  const loaded = useRef(false);
+  const [loadError, setLoadError] = useState<"not_found" | string | null>(null);
+  const save = useAutosave(draft);
+  const { init } = save;
 
   useEffect(() => {
-    const d = getDraft(id);
-    if (!d) setNotFound(true);
-    else {
-      setDraft(d);
-      if (d.lines.length) setStep(1);
-    }
-    loaded.current = true;
-  }, [id]);
-
-  // Autosave to this browser.
-  useEffect(() => {
-    if (!draft || !loaded.current) return;
-    const t = setTimeout(() => saveDraft(draft), 300);
-    return () => clearTimeout(t);
-  }, [draft]);
+    let cancelled = false;
+    getDraft(id)
+      .then((found) => {
+        if (cancelled) return;
+        if (!found) return setLoadError("not_found");
+        init(found.draft, found.version);
+        setDraft(found.draft);
+        if (found.draft.lines.length) setStep(1);
+      })
+      .catch((e) => !cancelled && setLoadError(e instanceof ApiError ? e.message : "Could not load this formulation."));
+    return () => { cancelled = true; };
+  }, [id, init]);
 
   const comp = useMemo(() => (draft ? computeDraft(draft) : null), [draft]);
 
-  if (notFound) return <p className="text-sm text-slate-600">This formulation is not in this browser. <Link className="text-teal-700 underline" href="/formulations">Back to formulations</Link></p>;
+  if (loadError === "not_found") return <p className="text-sm text-slate-600">This formulation was not found in your workspace. <Link className="text-teal-700 underline" href="/formulations">Back to formulations</Link></p>;
+  if (loadError) return <p role="alert" className="text-sm text-red-700">{loadError}</p>;
   if (!draft || !comp) return <p className="text-sm text-slate-500">Loading…</p>;
 
   const update = (patch: Partial<FormulationDraft>) => setDraft({ ...draft, ...patch });
@@ -69,6 +161,7 @@ export function Wizard({ id }: { id: string }) {
         <div>
           <p className="text-xs uppercase tracking-wide text-slate-500">Formulation</p>
           <h1 className="text-lg font-semibold">{draft.productName || "Untitled beverage"}</h1>
+          <SaveStatus state={save.state} message={save.message} retry={save.retry} />
         </div>
         <ol className="flex flex-wrap gap-1 text-sm">
           {STEPS.map((s, i) => (
@@ -88,7 +181,7 @@ export function Wizard({ id }: { id: string }) {
           {step === 1 && <StepIngredients draft={draft} update={update} comp={comp} />}
           {step === 2 && <StepPackaging draft={draft} update={update} facts={comp.facts} />}
           {step === 3 && <><StepReview facts={comp.facts} findings={comp.findings} />{comp.labelingFindings.length > 0 && <Card title="Ingredient statement and allergen issues"><FindingList findings={comp.labelingFindings} /></Card>}</>}
-          {step === 4 && <><LabelExport draft={draft} update={update} comp={comp} /><StepExport draft={draft} setDraft={setDraft} facts={comp.facts} findings={comp.findings} /></>}
+          {step === 4 && <><LabelExport draft={draft} update={update} comp={comp} /><StepExport draft={draft} setDraft={setDraft} flush={save.flush} facts={comp.facts} findings={comp.findings} /></>}
           <div className="flex justify-between">
             <Button disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
             {step < STEPS.length - 1 && <Button variant="primary" onClick={() => setStep(step + 1)}>Continue to {STEPS[step + 1]}</Button>}
@@ -249,7 +342,20 @@ function FragmentRow({ children }: { children: React.ReactNode }) {
 
 function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: IngredientProfile | undefined) => void; onClose: () => void }) {
   const [tab, setTab] = useState<"library" | "usda" | "custom">(line.profile ? "custom" : "library");
-  const library = useMemo(() => listIngredients().map((p) => ({ p, score: similarity(line.name, p.name) })).sort((a, b) => b.score - a.score), [line.name]);
+  const [items, setItems] = useState<IngredientProfile[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    listIngredients().then(setItems).catch((e) => setError(e instanceof ApiError ? e.message : "Could not load your ingredients."));
+  }, []);
+  const library = useMemo(() => (items ?? []).map((p) => ({ p, score: similarity(line.name, p.name) })).sort((a, b) => b.score - a.score), [items, line.name]);
+  const saveAndUse = async (np: IngredientProfile) => {
+    try {
+      onSet(await saveIngredient(np));
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not save the ingredient.");
+    }
+  };
   const p = line.profile;
 
   if (p && p.source === "usda") {
@@ -268,8 +374,9 @@ function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: Ingr
         {p && <Button variant="danger" onClick={() => onSet(undefined)}>Remove match</Button>}
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </div>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {tab === "library" && (
-        library.length === 0 ? <p className="text-sm text-slate-500">Your ingredient library is empty. Search USDA or add a new ingredient.</p> : (
+        items === null ? <p className="text-sm text-slate-500">Loading your ingredients…</p> : library.length === 0 ? <p className="text-sm text-slate-500">Your ingredient library is empty. Search USDA or add a new ingredient.</p> : (
           <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
             {library.slice(0, 8).map(({ p: lp, score }) => (
               <li key={lp.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
@@ -285,7 +392,7 @@ function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: Ingr
         <IngredientEditor
           initial={p ?? blankProfile(line.name)}
           saveLabel={p ? "Save changes" : "Save and use"}
-          onSave={(np) => { const saved = saveIngredient(np); onSet(saved); onClose(); }}
+          onSave={(np) => void saveAndUse(np)}
           onCancel={onClose}
         />
       )}
@@ -295,6 +402,15 @@ function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: Ingr
 
 function UsdaConfirm({ profile, onSet, onClose }: { profile: IngredientProfile; onSet: (p: IngredientProfile | undefined) => void; onClose: () => void }) {
   const [p, setP] = useState(profile);
+  const [error, setError] = useState("");
+  const confirm = async () => {
+    try {
+      onSet(await saveIngredient({ ...p, verification: "confirmed_usda" }));
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not save the ingredient.");
+    }
+  };
   const known = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
   return (
     <div className="space-y-3 text-sm">
@@ -337,9 +453,10 @@ function UsdaConfirm({ profile, onSet, onClose }: { profile: IngredientProfile; 
       </details>
       <p className="text-xs text-slate-500">USDA values describe a generic food. Confirm this is a suitable match for the ingredient you actually use; supplier data is preferred when you have it.</p>
       <div className="flex gap-2">
-        <Button variant="primary" onClick={() => { const saved = saveIngredient({ ...p, verification: "confirmed_usda" }); onSet(saved); onClose(); }}><Check className="h-4 w-4" />Confirm match</Button>
+        <Button variant="primary" onClick={() => void confirm()}><Check className="h-4 w-4" />Confirm match</Button>
         {p.verification === "confirmed_usda" && <Badge tone="green">Confirmed</Badge>}
       </div>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </div>
   );
 }
@@ -465,8 +582,24 @@ function download(name: string, type: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-function StepExport({ draft, setDraft, facts, findings }: { draft: FormulationDraft; setDraft: (d: FormulationDraft) => void; facts: NutritionFactsResult | null; findings: Finding[] }) {
+function StepExport({ draft, setDraft, flush, facts, findings }: { draft: FormulationDraft; setDraft: (d: FormulationDraft) => void; flush: (d: FormulationDraft) => Promise<boolean>; facts: NutritionFactsResult | null; findings: Finding[] }) {
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revError, setRevError] = useState("");
+  const saveRev = async () => {
+    setBusy(true);
+    setRevError("");
+    try {
+      if (!(await flush(draft))) throw new Error("Save the formulation before recording a revision.");
+      const rev = await saveRevision(draft.id, note || "Saved revision");
+      setDraft({ ...draft, history: [...draft.history, rev] });
+      setNote("");
+    } catch (e) {
+      setRevError(e instanceof Error ? e.message : "Could not save the revision.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const isDraft = !facts || !facts.finalExportAllowed || Boolean(draft.isSample);
   const base = (draft.productName || "formulation").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "");
 
@@ -512,19 +645,20 @@ function StepExport({ draft, setDraft, facts, findings }: { draft: FormulationDr
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Note for this revision" className="min-w-0 flex-1"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Updated sugar level per R&D" /></Field>
-            <Button variant="primary" onClick={() => { setDraft(snapshotRevision(draft, note || "Saved revision")); setNote(""); }}>Save revision</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void saveRev()}>{busy ? "Saving…" : "Save revision"}</Button>
           </div>
+          {revError && <p role="alert" className="text-sm text-red-700">{revError}</p>}
           {draft.history.length === 0 ? <p className="text-sm text-slate-500">No saved revisions yet.</p> : (
             <ul className="divide-y divide-slate-100 text-sm">
               {[...draft.history].reverse().map((h) => (
                 <li key={h.revision} className="flex items-center justify-between gap-2 py-1.5">
                   <span><b>Rev {h.revision}</b> · {new Date(h.savedAt).toLocaleString()} · {h.note}</span>
-                  <Button variant="ghost" onClick={() => setDraft({ ...h.snapshot, history: draft.history, updatedAt: new Date().toISOString() })}>Restore</Button>
+                  <Button variant="ghost" onClick={() => setDraft({ ...JSON.parse(JSON.stringify(h.snapshot)), id: draft.id, history: draft.history, updatedAt: new Date().toISOString() })}>Restore</Button>
                 </li>
               ))}
             </ul>
           )}
-          <p className="text-xs text-slate-500">Formulations and revisions are saved in this browser until accounts are added.</p>
+          <p className="text-xs text-slate-500">Each revision is a permanent snapshot stored with your workspace, along with the calculation engine and rule set versions. Restoring copies it into the working draft; nothing is overwritten.</p>
         </div>
       </Card>
     </>

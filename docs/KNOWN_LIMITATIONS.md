@@ -6,13 +6,17 @@ Implemented and tested:
 - FDA rounding for all mandatory nutrients, %DV rounding, Daily Values (adults and children 4+), RACC-based serving size, servings-per-container rounding, calories via 4/4/9 general factors.
 - USDA FoodData Central lookup (server-side key, retry/backoff, in-memory cache). USDA results start as *suggested matches* and must be confirmed; density and added-sugar classification are entered by the user because USDA does not supply them for most foods.
 - XLSX/CSV/pasted batch sheet import with header detection, column mapping, unit parsing, subtotal checks and percentage formulas.
-- Five-step workflow: Import → Ingredients → Packaging → Review → Export (JSON calculation and CSV nutrition summary, marked DRAFT while blocking issues remain).
+- Five-step workflow: Import → Ingredients → Packaging → Review → Export.
+- Nutrition Facts artwork (SVG, vector PDF, PNG at 300/600 DPI), ingredient statement, allergen review (FALCPA + FASTER Act), calculation report. Exports are marked DRAFT while blocking issues remain.
+- Accounts (email + password, scrypt hashes, server-side sessions stored as SHA-256 hashes) and PostgreSQL persistence. Every customer row carries `organization_id` and every query filters by the caller's organization; cross-organization access is covered by unit tests (PGlite) and an end-to-end test.
+- Ingredient versions and formulation revisions are immutable (insert-only). Formulation saves use optimistic concurrency, so a second tab cannot silently overwrite the first.
 
-Interim behaviour (replaced in later PRs):
-- **Storage:** formulations, revisions and the ingredient library are saved in the browser's localStorage. They do not sync between devices and are lost if browser data is cleared. Postgres persistence arrives with accounts.
-- **No accounts yet:** the API routes are not authenticated; they are rate-limited per IP. Do not deploy publicly until auth lands.
-- **USDA cache** is per server process (memory). A Postgres-backed cache is planned.
-
-Not yet implemented: Nutrition Facts artwork (SVG/PDF/PNG), ingredient statement, allergen review, calculation report, accounts and organization isolation, PDF batch sheets, dual-column labels.
+Current limits:
+- **One organization per user.** Sign-up creates a personal workspace with the user as owner. Invitations, switching organizations and role management are not built yet (roles exist in the schema; viewer/reviewer roles are read-only in the API).
+- **No password reset or email verification.** There is no email sending in Phase 1. An administrator can reset a password directly in the database.
+- **Rate limiting and the USDA cache are per server process (memory).** Use a shared store before running more than one instance.
+- **Ingredient deletion has no undo** (the ingredient is soft-deleted and its versions are kept; formulations keep their own snapshot). Formulation deletion is an archive with Undo.
+- **USDA integration is fixture-tested only.** The build sandbox cannot reach api.nal.usda.gov; check it once with a real key.
+- PDF batch sheets and dual-column labels are not supported.
 
 Regulatory rules flagged for qualified review are listed in `docs/IMPLEMENTATION_PLAN.md` §5. Generated output is never represented as FDA-approved or guaranteed compliant. All demo/test data in `tests/fixtures` is synthetic.

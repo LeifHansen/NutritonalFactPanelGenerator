@@ -8,13 +8,16 @@ Web app that turns ready-to-drink beverage batch sheets into FDA Nutrition Facts
 
 Phase 1 (conventional beverages) is in progress. See `docs/IMPLEMENTATION_PLAN.md` and `docs/KNOWN_LIMITATIONS.md`.
 
-- Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, USDA lookup, XLSX/CSV import, five-step workflow UI, tests.
-- Not yet: label artwork and exports, ingredient statement, allergens, calculation report, accounts and database persistence.
+- Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, USDA lookup, XLSX/CSV import, five-step workflow UI, label artwork (SVG/PDF/PNG), ingredient statement, allergens, calculation report, accounts and PostgreSQL persistence with organization isolation, tests.
+- Next: the "Fruit Stand Modern" visual redesign.
 
 ## Development
 
+Needs PostgreSQL; see `docs/DEPLOYMENT.md`.
+
 ```bash
 npm install
+npm run db:migrate
 npm test          # Vitest
 npm run typecheck
 npm run dev       # Next.js dev server
@@ -28,5 +31,7 @@ Copy `.env.example` to `.env.local` and fill in values. The USDA FoodData Centra
 - `lib/units`, `lib/decimal.ts`: exact unit conversions (Decimal.js)
 - `lib/calculations`: batch nutrient calculation engine
 - `lib/regulatory/fda`: FDA conventional-food rules module
-- `database/schema`: Drizzle ORM schema
+- `database/schema`, `database/migrations`: Drizzle ORM schema and SQL migrations
+- `lib/server`: sessions and auth, organization-scoped repository, API helpers
+- `app/api`: route handlers (all data routes require a session)
 - `tests/`: unit and regulatory tests; `tests/fixtures` holds synthetic data only

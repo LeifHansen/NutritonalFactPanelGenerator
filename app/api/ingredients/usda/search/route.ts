@@ -1,3 +1,4 @@
+import { handle, requireAuth } from "@/lib/server/http";
 import { createUsdaClient, UsdaConfigError, UsdaRequestError } from "@/services/usda/client";
 import { apiError, clientKey, rateLimit } from "@/lib/server/rateLimit";
 
@@ -5,7 +6,7 @@ export const runtime = "nodejs";
 
 const ALLOWED_TYPES = new Set(["Foundation", "SR Legacy", "Branded", "Survey (FNDDS)"]);
 
-export async function GET(req: Request) {
+async function get(req: Request) {
   if (!rateLimit(`usda:${clientKey(req)}`, 60, 60_000)) return apiError(429, "RATE_LIMITED", "Too many searches. Try again in a minute.");
   const url = new URL(req.url);
   const q = url.searchParams.get("q") ?? "";
@@ -19,3 +20,8 @@ export async function GET(req: Request) {
     return apiError(502, "USDA_UNREACHABLE", "USDA FoodData Central could not be reached.");
   }
 }
+
+export const GET = handle(async (req: Request) => {
+  await requireAuth(req);
+  return get(req);
+});

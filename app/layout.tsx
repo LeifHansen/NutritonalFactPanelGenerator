@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { MainNav } from "@/components/shared/MainNav";
+import { AccountMenu } from "@/components/shared/AccountMenu";
 
 export const metadata: Metadata = {
   title: "Beverage Label Studio",
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
             <span className="text-sm font-semibold tracking-tight text-slate-900">Beverage Label Studio</span>
             <MainNav />
+            <AccountMenu />
           </div>
         </header>
         <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
