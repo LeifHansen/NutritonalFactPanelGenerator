@@ -31,7 +31,7 @@ export const NUTRIENTS: Record<NutrientId, NutrientDefinition> = {
   sodium: { id: "sodium", name: "Sodium", unit: "mg", fdaMandatory: true, usdaNutrientNumbers: ["307"] },
   total_carbohydrate: { id: "total_carbohydrate", name: "Total Carbohydrate", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["205"] },
   dietary_fiber: { id: "dietary_fiber", name: "Dietary Fiber", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["291"] },
-  total_sugars: { id: "total_sugars", name: "Total Sugars", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["269"] },
+  total_sugars: { id: "total_sugars", name: "Total Sugars", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["269", "269.3"] },
   // USDA does not report added sugars for Foundation/SR Legacy foods; must come from classification.
   added_sugars: { id: "added_sugars", name: "Added Sugars", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["539"] },
   protein: { id: "protein", name: "Protein", unit: "g", fdaMandatory: true, usdaNutrientNumbers: ["203"] },
