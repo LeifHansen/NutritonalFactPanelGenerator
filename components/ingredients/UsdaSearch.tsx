@@ -75,19 +75,19 @@ export function UsdaSearch({ initialQuery = "", onPick }: { initialQuery?: strin
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); search(); }}>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search USDA FoodData Central, e.g. sugars granulated" className="min-w-0 flex-1" />
         <Button type="submit" disabled={!q.trim() || busy === "search"}><Search className="h-4 w-4" />Search</Button>
-        <label className="flex items-center gap-1 text-xs text-slate-600">
+        <label className="flex items-center gap-1 text-xs text-muted">
           <input type="checkbox" checked={branded} onChange={(e) => setBranded(e.target.checked)} /> Include branded products
         </label>
       </form>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      {hits && hits.length === 0 && <p className="text-sm text-slate-500">No USDA matches. Try a simpler name, or enter the ingredient manually.</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {hits && hits.length === 0 && <p className="text-sm text-muted">No USDA matches. Try a simpler name, or enter the ingredient manually.</p>}
       {hits && hits.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+        <ul className="divide-y divide-line rounded-md border border-line">
           {hits.map((h) => (
             <li key={h.fdcId} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
               <div className="min-w-0">
                 <div className="truncate">{h.description}</div>
-                <div className="flex gap-1 text-xs text-slate-500">
+                <div className="flex gap-1 text-xs text-muted">
                   <Badge>{h.dataType}</Badge>
                   <span>FDC {h.fdcId}</span>
                   {h.brandOwner && <span>· {h.brandOwner}</span>}

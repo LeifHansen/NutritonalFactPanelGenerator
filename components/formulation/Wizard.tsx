@@ -1,10 +1,11 @@
 "use client";
+import { Art } from "@/components/brand/Art";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, CircleAlert, CloudOff, Copy, Info, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, CloudOff, Copy, Download, Info, Loader2, Plus, Trash2 } from "lucide-react";
 import {
-  CATEGORY_OPTIONS, CONTAINER_PRESETS, CONTAINER_TYPES, DraftLine, FormulationDraft, IngredientProfile, UNIT_OPTIONS,
-  computeDraft, lineMassG, newId, resolveAddedSugars,
+  CATEGORY_OPTIONS, CONTAINER_PRESETS, JURISDICTION_OPTIONS, CONTAINER_TYPES, DraftLine, FormulationDraft, IngredientProfile, UNIT_OPTIONS,
+  DraftComputation, computeDraft, lineMassG, newId, resolveAddedSugars,
 } from "@/lib/formulation/draft";
 import { ApiError, getDraft, listIngredients, saveDraft, saveIngredient, saveRevision } from "@/lib/formulation/api";
 import { ImportLine, ImportPreview, sanitizeCsvCell } from "@/lib/imports/batchSheet";
@@ -14,12 +15,13 @@ import { BeverageCategory } from "@/lib/regulatory/fda/serving";
 import { FDA_MANDATORY_ORDER, NutritionFactsResult } from "@/lib/regulatory/fda/nutritionFacts";
 import { Unit } from "@/lib/units";
 import { dec } from "@/lib/decimal";
-import { Badge, Button, Card, Field, Input, Select, cx } from "@/components/shared/ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Loading, Progress, Select, cx } from "@/components/shared/ui";
+import { renderNutritionFactsSvg } from "@/lib/exports/nutritionFactsSvg";
 import { ImportPanel } from "./ImportPanel";
 import { IngredientEditor, blankProfile } from "@/components/ingredients/IngredientEditor";
 import { UsdaSearch } from "@/components/ingredients/UsdaSearch";
 import { LabelingFields } from "@/components/ingredients/LabelingFields";
-import { LabelExport } from "./LabelExport";
+import { LabelExport, exportStatus } from "./LabelExport";
 
 const STEPS = ["Import", "Ingredients", "Packaging", "Review", "Export"] as const;
 
@@ -118,19 +120,30 @@ function SaveStatus({ state, message, retry }: { state: SaveState; message: stri
   return (
     <div role="status" aria-live="polite" className="flex items-center gap-1.5 text-xs">
       {state === "saving" && <><Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />Saving…</>}
-      {state === "saved" && <><Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden />All changes saved</>}
-      {state === "error" && <><CloudOff className="h-3.5 w-3.5 text-red-700" aria-hidden /><span className="text-red-700">Not saved. {message}</span><Button variant="ghost" onClick={retry}>Retry</Button></>}
-      {state === "conflict" && <><CircleAlert className="h-3.5 w-3.5 text-red-700" aria-hidden /><span className="text-red-700">{message}</span><Button variant="ghost" onClick={() => window.location.reload()}>Reload</Button></>}
+      {state === "saved" && <><Check className="h-3.5 w-3.5 text-success" aria-hidden />All changes saved</>}
+      {state === "error" && <><CloudOff className="h-3.5 w-3.5 text-danger" aria-hidden /><span className="text-danger">Not saved. {message}</span><Button variant="ghost" onClick={retry}>Retry</Button></>}
+      {state === "conflict" && <><CircleAlert className="h-3.5 w-3.5 text-danger" aria-hidden /><span className="text-danger">{message}</span><Button variant="ghost" onClick={() => window.location.reload()}>Reload</Button></>}
     </div>
   );
 }
 
-export function Wizard({ id }: { id: string }) {
+const STEP_PARAM: Record<string, number> = { import: 0, ingredients: 1, packaging: 2, review: 3, export: 4 };
+
+export function Wizard({ id, initialStep }: { id: string; initialStep?: string }) {
   const [draft, setDraft] = useState<FormulationDraft | null>(null);
-  const [step, setStep] = useState(0);
+  const [step, setStepRaw] = useState(initialStep && initialStep in STEP_PARAM ? STEP_PARAM[initialStep] : 0);
+  const [view, setView] = useState<"editor" | "preview">("editor");
   const [loadError, setLoadError] = useState<"not_found" | string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const save = useAutosave(draft);
   const { init } = save;
+
+  /** Changing stage moves focus to the stage heading so keyboard and screen reader users follow along. */
+  const setStep = (i: number) => {
+    setStepRaw(i);
+    setView("editor");
+    requestAnimationFrame(() => headingRef.current?.focus());
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -140,54 +153,74 @@ export function Wizard({ id }: { id: string }) {
         if (!found) return setLoadError("not_found");
         init(found.draft, found.version);
         setDraft(found.draft);
-        if (found.draft.lines.length) setStep(1);
+        if (found.draft.lines.length && !(initialStep && initialStep in STEP_PARAM)) setStepRaw(1);
       })
       .catch((e) => !cancelled && setLoadError(e instanceof ApiError ? e.message : "Could not load this formulation."));
     return () => { cancelled = true; };
-  }, [id, init]);
+  }, [id, init, initialStep]);
 
   const comp = useMemo(() => (draft ? computeDraft(draft) : null), [draft]);
 
-  if (loadError === "not_found") return <p className="text-sm text-slate-600">This formulation was not found in your workspace. <Link className="text-teal-700 underline" href="/formulations">Back to formulations</Link></p>;
-  if (loadError) return <p role="alert" className="text-sm text-red-700">{loadError}</p>;
-  if (!draft || !comp) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (loadError === "not_found") return <EmptyState title="Project not found">This formulation was not found in your workspace. <Link className="text-primary underline" href="/formulations">Back to projects</Link></EmptyState>;
+  if (loadError) return <Alert tone="danger" live title="Could not open this project">{loadError}</Alert>;
+  if (!draft || !comp) return <Loading label="Loading project…" lines={6} />;
 
   const update = (patch: Partial<FormulationDraft>) => setDraft({ ...draft, ...patch });
   const blocking = comp.findings.filter((f) => f.severity === "blocking");
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-slate-500">Formulation</p>
-          <h1 className="text-lg font-semibold">{draft.productName || "Untitled beverage"}</h1>
-          <SaveStatus state={save.state} message={save.message} retry={save.retry} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">{draft.isSample ? "Sample project · fictional data" : "Project"}</p>
+          <h1 className="font-display break-words text-3xl leading-tight">{draft.productName || "Untitled beverage"}</h1>
+          <div className="no-print"><SaveStatus state={save.state} message={save.message} retry={save.retry} /></div>
         </div>
-        <ol className="flex flex-wrap gap-1 text-sm">
+        <Button variant="primary" onClick={() => setStep(4)} className="no-print"><Download className="h-4 w-4" aria-hidden />Export</Button>
+      </div>
+
+      <nav aria-label="Workflow stages" className="no-print relative -mx-1 overflow-x-auto px-1">
+        <ol className="flex min-w-max gap-1 rounded-[var(--radius-panel)] border border-line bg-surface p-1 text-sm">
           {STEPS.map((s, i) => (
             <li key={s}>
-              <button onClick={() => setStep(i)} className={cx("flex items-center gap-1.5 rounded-md px-2.5 py-1", step === i ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-100")}>
-                <span className={cx("flex h-5 w-5 items-center justify-center rounded-full text-xs", step === i ? "bg-white/20" : "bg-slate-200")}>{i + 1}</span>
+              <button
+                type="button"
+                onClick={() => setStep(i)}
+                aria-current={step === i ? "step" : undefined}
+                className={cx("flex min-h-9 items-center gap-2 rounded-[var(--radius-control)] px-3 font-medium pointer-coarse:min-h-11", step === i ? "bg-primary text-white" : "text-ink hover:bg-canvas-deep")}
+              >
+                <span className={cx("flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold", step === i ? "bg-lemon text-ink" : "bg-canvas-deep text-ink")}>{i + 1}</span>
                 {s}
               </button>
             </li>
           ))}
         </ol>
+      </nav>
+
+      <div role="group" aria-label="Show editor or label preview" className="no-print sticky top-16 z-20 -mx-4 flex gap-1 border-b border-line bg-canvas/95 px-4 py-2 backdrop-blur-sm xl:hidden">
+        {(["editor", "preview"] as const).map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cx("min-h-11 flex-1 rounded-[var(--radius-control)] text-sm font-semibold", view === v ? "bg-primary text-white" : "bg-surface text-ink ring-1 ring-line-strong")}>
+            {v === "editor" ? "Editor" : "Label preview"}
+          </button>
+        ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className={cx("min-w-0 space-y-4", view === "preview" && "hidden xl:block")}>
+          <h2 ref={headingRef} tabIndex={-1} className="sr-only">Stage {step + 1} of {STEPS.length}: {STEPS[step]}</h2>
           {step === 0 && <StepImport draft={draft} update={update} onDone={() => setStep(1)} />}
           {step === 1 && <StepIngredients draft={draft} update={update} comp={comp} />}
           {step === 2 && <StepPackaging draft={draft} update={update} facts={comp.facts} />}
           {step === 3 && <><StepReview facts={comp.facts} findings={comp.findings} />{comp.labelingFindings.length > 0 && <Card title="Ingredient statement and allergen issues"><FindingList findings={comp.labelingFindings} /></Card>}</>}
           {step === 4 && <><LabelExport draft={draft} update={update} comp={comp} /><StepExport draft={draft} setDraft={setDraft} flush={save.flush} facts={comp.facts} findings={comp.findings} /></>}
-          <div className="flex justify-between">
+          <div className="no-print flex justify-between gap-2">
             <Button disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
             {step < STEPS.length - 1 && <Button variant="primary" onClick={() => setStep(step + 1)}>Continue to {STEPS[step + 1]}</Button>}
           </div>
         </div>
-        <LivePanel draft={draft} facts={comp.facts} coverage={comp.coverage} blocking={blocking} />
+        <div className={cx("min-w-0", view === "editor" && "hidden xl:block")}>
+          <LivePanel draft={draft} comp={comp} blocking={blocking} onReview={() => setStep(3)} />
+        </div>
       </div>
     </div>
   );
@@ -220,6 +253,11 @@ function StepImport({ draft, update, onDone }: { draft: FormulationDraft; update
               {CATEGORY_OPTIONS.map((c) => <option key={c.value} value={c.value} disabled={c.disabled}>{c.label}</option>)}
             </Select>
           </Field>
+          <Field label="Jurisdiction" hint="Other rule sets are not available yet.">
+            <Select value="us_fda" onChange={() => undefined}>
+              {JURISDICTION_OPTIONS.map((j) => <option key={j.value} value={j.value} disabled={j.disabled}>{j.label}</option>)}
+            </Select>
+          </Field>
           <Field label="Finished batch yield" hint="The verified finished amount, not the sum of the ingredients.">
             <div className="flex gap-2">
               <Input inputMode="decimal" value={draft.finishedYield.value} onChange={(e) => update({ finishedYield: { ...draft.finishedYield, value: e.target.value } })} />
@@ -238,7 +276,7 @@ function StepImport({ draft, update, onDone }: { draft: FormulationDraft; update
         </div>
       </Card>
       <ImportPanel onUse={useLines} />
-      <p className="text-sm text-slate-600">No batch sheet? <button className="text-teal-700 underline" onClick={() => { update({ lines: [...draft.lines, { lineId: newId(), name: "", quantity: "", unit: "kg" }] }); onDone(); }}>Enter ingredients manually</button>.</p>
+      <p className="text-sm text-muted">No batch sheet? <button type="button" className="font-semibold text-primary underline" onClick={() => { update({ lines: [...draft.lines, { lineId: newId(), name: "", quantity: "", unit: "kg" }] }); onDone(); }}>Enter ingredients manually</button>.</p>
     </>
   );
 }
@@ -277,20 +315,18 @@ function StepIngredients({ draft, update, comp }: { draft: FormulationDraft; upd
   return (
     <Card title="Ingredients" actions={<Button onClick={() => update({ lines: [...draft.lines, { lineId: newId(), name: "", quantity: "", unit: "kg" }] })}><Plus className="h-4 w-4" />Add line</Button>}>
       {draft.lines.length === 0 ? (
-        <p className="text-sm text-slate-500">No ingredients yet. Import a batch sheet or add a line.</p>
+        <p className="text-sm text-muted">No ingredients yet. Import a batch sheet or add a line.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+        <div tabIndex={0} role="region" aria-label="Ingredient table (scrolls sideways)" className="relative overflow-x-auto">
+          <table className="w-full min-w-[600px] text-sm">
+            <caption className="sr-only">Ingredient lines with quantity, weight, formula percentage and data source</caption>
             <thead>
-              <tr className="text-left text-xs text-slate-500">
-                <th className="py-1 font-medium">Ingredient</th>
-                <th className="py-1 font-medium">Quantity</th>
-                <th className="py-1 font-medium">Unit</th>
-                <th className="py-1 text-right font-medium">Weight</th>
-                <th className="py-1 text-right font-medium">Formula %</th>
-                <th className="py-1 pl-3 font-medium">Data source</th>
-                <th className="py-1 font-medium">Status</th>
-                <th />
+              <tr className="text-left text-xs text-muted">
+                <th scope="col" className="py-1 font-semibold">Ingredient</th>
+                <th scope="col" className="py-1 font-semibold">Quantity</th>
+                <th scope="col" className="py-1 font-semibold">Unit</th>
+                <th scope="col" className="whitespace-nowrap py-1 text-right font-semibold">Weight · %</th>
+                <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -298,28 +334,34 @@ function StepIngredients({ draft, update, comp }: { draft: FormulationDraft; upd
                 const mass = lineMassG(l);
                 return (
                   <FragmentRow key={l.lineId}>
-                    <tr className="border-t border-slate-100 align-middle">
-                      <td className="py-1 pr-2"><Input aria-label="Ingredient name" value={l.name} onChange={(e) => setLine(l.lineId, { name: e.target.value })} /></td>
-                      <td className="py-1 pr-2"><Input aria-label="Quantity" inputMode="decimal" className="w-24" value={l.quantity} onChange={(e) => setLine(l.lineId, { quantity: e.target.value })} /></td>
-                      <td className="py-1 pr-2">
+                    <tr className="border-t border-line align-middle">
+                      <td className="py-2 pr-2 align-top">
+                        <Input aria-label="Ingredient name" title={l.name} className="w-full min-w-44" value={l.name} onChange={(e) => setLine(l.lineId, { name: e.target.value })} />
+                        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {statusBadge(l)}
+                          {l.profile && <span className="max-w-56 truncate text-xs text-muted" title={l.profile.name}>{l.profile.name}</span>}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-2 align-top"><Input aria-label="Quantity" inputMode="decimal" className="w-20 text-right tabular-nums" value={l.quantity} onChange={(e) => setLine(l.lineId, { quantity: e.target.value })} /></td>
+                      <td className="py-2 pr-2 align-top">
                         <Select aria-label="Unit" className="w-28" value={l.unit} onChange={(e) => setLine(l.lineId, { unit: e.target.value as Unit })}>
                           <option value="">Choose…</option>
                           {UNIT_OPTIONS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
                         </Select>
                       </td>
-                      <td className="whitespace-nowrap py-1 pr-2 text-right tabular-nums">{mass ? `${fmt(dec(mass).div(1000).toString(), 3)} kg` : <span className="text-xs text-amber-700">needs density</span>}</td>
-                      <td className="py-1 pr-2 text-right tabular-nums">{fmt(comp.formulaPercent[l.lineId], 3)}</td>
-                      <td className="max-w-48 truncate py-1 pl-3 pr-2 text-xs text-slate-600">{l.profile ? l.profile.name : "—"}</td>
-                      <td className="py-1 pr-2">{statusBadge(l)}</td>
-                      <td className="whitespace-nowrap py-1 text-right">
-                        <Button variant="ghost" onClick={() => setOpen(open === l.lineId ? null : l.lineId)}>{l.profile ? "Data" : "Match"}</Button>
-                        <Button variant="ghost" aria-label="Duplicate line" onClick={() => dupLine(l)}><Copy className="h-4 w-4" /></Button>
-                        <Button variant="danger" aria-label="Delete line" onClick={() => removeLine(l.lineId)}><Trash2 className="h-4 w-4" /></Button>
+                      <td className="whitespace-nowrap py-2 pr-2 text-right align-top tabular-nums">
+                        <div>{mass ? `${fmt(dec(mass).div(1000).toString(), 3)} kg` : <span className="text-xs text-warning">needs density</span>}</div>
+                        <div className="text-xs text-muted">{comp.formulaPercent[l.lineId] ? `${fmt(comp.formulaPercent[l.lineId], 3)}%` : "—"}</div>
+                      </td>
+                      <td className="whitespace-nowrap py-2 text-right align-top">
+                        <Button variant="ghost" size="sm" onClick={() => setOpen(open === l.lineId ? null : l.lineId)}>{l.profile ? "Data" : "Match"}</Button>
+                        <Button variant="ghost" size="sm" aria-label={`Duplicate ${l.name || "line"}`} onClick={() => dupLine(l)}><Copy className="h-4 w-4" /></Button>
+                        <Button variant="danger" size="sm" aria-label={`Delete ${l.name || "line"}`} onClick={() => removeLine(l.lineId)}><Trash2 className="h-4 w-4" /></Button>
                       </td>
                     </tr>
                     {open === l.lineId && (
                       <tr>
-                        <td colSpan={8} className="bg-slate-50 p-3">
+                        <td colSpan={5} className="bg-canvas p-3">
                           <MatchPanel line={l} onSet={(profile) => { setLine(l.lineId, { profile }); }} onClose={() => setOpen(null)} />
                         </td>
                       </tr>
@@ -366,7 +408,7 @@ function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: Ingr
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1 text-xs">
         {(["library", "usda", "custom"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cx("rounded px-2 py-1", tab === t ? "bg-white font-medium shadow-sm" : "text-slate-600")}>
+          <button key={t} onClick={() => setTab(t)} className={cx("rounded px-2 py-1", tab === t ? "bg-white font-medium shadow-sm" : "text-muted")}>
             {t === "library" ? "My ingredients" : t === "usda" ? "USDA" : p ? "Edit data" : "New ingredient"}
           </button>
         ))}
@@ -374,13 +416,13 @@ function MatchPanel({ line, onSet, onClose }: { line: DraftLine; onSet: (p: Ingr
         {p && <Button variant="danger" onClick={() => onSet(undefined)}>Remove match</Button>}
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </div>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {tab === "library" && (
-        items === null ? <p className="text-sm text-slate-500">Loading your ingredients…</p> : library.length === 0 ? <p className="text-sm text-slate-500">Your ingredient library is empty. Search USDA or add a new ingredient.</p> : (
-          <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+        items === null ? <p className="text-sm text-muted">Loading your ingredients…</p> : library.length === 0 ? <p className="text-sm text-muted">Your ingredient library is empty. Search USDA or add a new ingredient.</p> : (
+          <ul className="divide-y divide-line rounded-md border border-line bg-white">
             {library.slice(0, 8).map(({ p: lp, score }) => (
               <li key={lp.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span>{lp.name} <span className="text-xs text-slate-500">rev {lp.revision}{score > 0 ? " · name match" : ""}</span></span>
+                <span>{lp.name} <span className="text-xs text-muted">rev {lp.revision}{score > 0 ? " · name match" : ""}</span></span>
                 <Button onClick={() => { onSet(JSON.parse(JSON.stringify(lp))); onClose(); }}>Use</Button>
               </li>
             ))}
@@ -417,21 +459,21 @@ function UsdaConfirm({ profile, onSet, onClose }: { profile: IngredientProfile; 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="font-medium">{p.usdaDescription}</div>
-          <div className="text-xs text-slate-500">{p.sourceNote} · values per {String(Object.values(p.nutrients)[0]?.per.value ?? 100)} {String(Object.values(p.nutrients)[0]?.per.unit ?? "g")}</div>
+          <div className="text-xs text-muted">{p.sourceNote} · values per {String(Object.values(p.nutrients)[0]?.per.value ?? 100)} {String(Object.values(p.nutrients)[0]?.per.unit ?? "g")}</div>
         </div>
         <div className="flex gap-2">
           <Button variant="danger" onClick={() => onSet(undefined)}>Remove match</Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
       </div>
-      {p.warnings?.map((w, i) => <p key={i} className="text-xs text-amber-800">{w}</p>)}
+      {p.warnings?.map((w, i) => <p key={i} className="text-xs text-warning">{w}</p>)}
       <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 sm:grid-cols-3">
         {known.map((n) => {
           const v = n === "added_sugars" ? resolveAddedSugars(p) : p.nutrients[n];
           return (
-            <div key={n} className="flex justify-between border-b border-slate-200 py-0.5 text-xs">
+            <div key={n} className="flex justify-between border-b border-line py-0.5 text-xs">
               <span>{NUTRIENTS[n].name}</span>
-              <span className={cx("tabular-nums", (!v || v.status === "unknown") && "text-amber-700")}>{!v || v.status === "unknown" ? "unknown" : `${fmt(String(v.amount), 3)} ${NUTRIENTS[n].unit}`}</span>
+              <span className={cx("tabular-nums", (!v || v.status === "unknown") && "text-warning")}>{!v || v.status === "unknown" ? "unknown" : `${fmt(String(v.amount), 3)} ${NUTRIENTS[n].unit}`}</span>
             </div>
           );
         })}
@@ -447,16 +489,16 @@ function UsdaConfirm({ profile, onSet, onClose }: { profile: IngredientProfile; 
           </Select>
         </Field>
       </div>
-      <details className="rounded-md border border-slate-200 bg-white p-3">
+      <details className="rounded-md border border-line bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium">Labeling: ingredient statement and allergens</summary>
         <div className="mt-3"><LabelingFields p={p} onChange={setP} /></div>
       </details>
-      <p className="text-xs text-slate-500">USDA values describe a generic food. Confirm this is a suitable match for the ingredient you actually use; supplier data is preferred when you have it.</p>
+      <p className="text-xs text-muted">USDA values describe a generic food. Confirm this is a suitable match for the ingredient you actually use; supplier data is preferred when you have it.</p>
       <div className="flex gap-2">
         <Button variant="primary" onClick={() => void confirm()}><Check className="h-4 w-4" />Confirm match</Button>
         {p.verification === "confirmed_usda" && <Badge tone="green">Confirmed</Badge>}
       </div>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </div>
   );
 }
@@ -489,13 +531,13 @@ function StepPackaging({ draft, update, facts }: { draft: FormulationDraft; upda
         </div>
         <div className="flex flex-wrap gap-1">
           {CONTAINER_PRESETS.map((p) => (
-            <button key={p.label} onClick={() => update({ container: { ...c, value: p.value, unit: p.unit } })} className={cx("rounded-md border px-2 py-1 text-xs", c.value === p.value && c.unit === p.unit ? "border-teal-700 bg-teal-50 text-teal-900" : "border-slate-200 text-slate-700 hover:bg-slate-50")}>
+            <button key={p.label} onClick={() => update({ container: { ...c, value: p.value, unit: p.unit } })} className={cx("rounded-md border px-2 py-1 text-xs", c.value === p.value && c.unit === p.unit ? "border-primary bg-primary-soft text-primary" : "border-line text-muted hover:bg-canvas")}>
               {p.label}
             </button>
           ))}
         </div>
         {s ? (
-          <div className="rounded-md bg-slate-50 p-3 text-sm">
+          <div className="rounded-md bg-canvas p-3 text-sm">
             <p>
               Container holds <b>{fmt(s.containerMl.toString(), 1)} mL</b>, which is <b>{fmt(s.percentOfRacc.toString(), 0)}%</b> of the {s.raccMl} mL reference amount (RACC).
             </p>
@@ -504,10 +546,10 @@ function StepPackaging({ draft, update, facts }: { draft: FormulationDraft; upda
               {s.kind === "multi_serving" && <>Serving size: <b>{facts!.servingSizeText}</b>, <b>{facts!.servingsPerContainerText}</b> servings per container.</>}
               {s.kind === "dual_column_required" && <>Containers between 200% and 300% of the RACC need a <b>dual-column label</b>, which is not supported yet. Final export is blocked for this size.</>}
             </p>
-            <p className="mt-1 text-xs text-slate-500">Rule: {s.rule}</p>
+            <p className="mt-1 text-xs text-muted">Rule: {s.rule}</p>
           </div>
         ) : (
-          <p className="text-sm text-slate-500">Serving size appears here once ingredients and the batch yield are entered.</p>
+          <p className="text-sm text-muted">Serving size appears here once ingredients and the batch yield are entered.</p>
         )}
       </div>
     </Card>
@@ -517,34 +559,34 @@ function StepPackaging({ draft, update, facts }: { draft: FormulationDraft; upda
 /* ---------- Step 4 ---------- */
 
 function StepReview({ facts, findings }: { facts: NutritionFactsResult | null; findings: Finding[] }) {
-  if (!facts) return <Card title="Review"><p className="text-sm text-slate-500">Add ingredients, a batch yield and a container size to see results.</p><FindingList findings={findings} /></Card>;
+  if (!facts) return <Card title="Review"><p className="text-sm text-muted">Add ingredients, a batch yield and a container size to see results.</p><FindingList findings={findings} /></Card>;
   return (
     <>
-      <Card title="Nutrition results" actions={<span className="text-xs text-slate-500">Ruleset {facts.rulesetVersion}</span>}>
-        <p className="mb-3 text-sm text-slate-600">Serving size <b>{facts.servingSizeText}</b> · Servings per container <b>{facts.servingsPerContainerText}</b> · Calories method: general 4/4/9 factors</p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+      <Card title="Nutrition results" actions={<span className="text-xs text-muted">Ruleset {facts.rulesetVersion}</span>}>
+        <p className="mb-3 text-sm text-muted">Serving size <b>{facts.servingSizeText}</b> · Servings per container <b>{facts.servingsPerContainerText}</b> · Calories method: general 4/4/9 factors</p>
+        <div tabIndex={0} role="region" aria-label="Nutrition values table (scrolls sideways)" className="relative overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
-              <tr className="text-right text-xs text-slate-500">
-                <th className="py-1 text-left font-medium">Nutrient</th>
-                <th className="py-1 font-medium">Unrounded / serving</th>
-                <th className="py-1 font-medium">Declared</th>
-                <th className="py-1 font-medium">% DV</th>
-                <th className="py-1 font-medium">Per container</th>
-                <th className="py-1 font-medium">Per 100 mL</th>
-                <th className="py-1 pl-3 text-left font-medium">Rule</th>
+              <tr className="text-right align-bottom text-xs text-muted [&>th]:px-2 [&>th:first-child]:pl-0">
+                <th scope="col" className="py-1 text-left font-medium">Nutrient</th>
+                <th scope="col" className="py-1 font-medium">Unrounded / serving</th>
+                <th scope="col" className="py-1 font-medium">Declared</th>
+                <th scope="col" className="py-1 font-medium">% DV</th>
+                <th scope="col" className="py-1 font-medium">Per container</th>
+                <th scope="col" className="py-1 font-medium">Per 100 mL</th>
+                <th scope="col" className="py-1 pl-3 text-left font-medium">Rule</th>
               </tr>
             </thead>
             <tbody>
               {facts.rows.map((r) => (
-                <tr key={r.nutrientId} className="border-t border-slate-100 text-right tabular-nums">
+                <tr key={r.nutrientId} className="border-t border-line text-right tabular-nums [&>td]:px-2 [&>td:first-child]:pl-0">
                   <td className="py-1 text-left">{r.name}</td>
-                  <td className="py-1">{r.unroundedPerServing ? `${fmt(r.unroundedPerServing.toString(), 4)} ${r.unit}` : <span className="text-amber-700">unknown</span>}</td>
-                  <td className="py-1 font-medium">{r.declared ? `${r.declared.display}${r.declared.value !== null || r.declared.display.startsWith("less") ? (r.unit === "kcal" ? "" : ` ${r.unit}`) : ""}` : "—"}</td>
+                  <td className="whitespace-nowrap py-1">{r.unroundedPerServing ? `${fmt(r.unroundedPerServing.toString(), 4)} ${r.unit}` : <span className="text-warning">unknown</span>}</td>
+                  <td className="whitespace-nowrap py-1 font-medium">{r.declared ? `${r.declared.display}${r.declared.value !== null || r.declared.display.startsWith("less") ? (r.unit === "kcal" ? "" : ` ${r.unit}`) : ""}` : "—"}</td>
                   <td className="py-1">{r.percentDv ? `${r.percentDv.declared.toString()}%` : ""}</td>
                   <td className="py-1">{r.perContainerUnrounded ? fmt(r.perContainerUnrounded.toString(), 3) : "—"}</td>
                   <td className="py-1">{r.per100mlUnrounded ? fmt(r.per100mlUnrounded.toString(), 3) : "—"}</td>
-                  <td className="py-1 pl-3 text-left text-xs text-slate-500">{r.declared ? `21 CFR 101.9${r.declared.paragraph}` : ""}{r.declared?.reviewStatus === "needs_verification" && <Badge tone="amber">verify</Badge>}</td>
+                  <td className="py-1 pl-3 text-left text-xs text-muted"><span className="whitespace-nowrap">{r.declared ? `21 CFR 101.9${r.declared.paragraph}` : ""}</span>{r.declared?.reviewStatus === "needs_verification" && <> <Badge tone="amber">Needs verification</Badge></>}</td>
                 </tr>
               ))}
             </tbody>
@@ -563,7 +605,7 @@ function FindingList({ findings, lines }: { findings: Finding[]; lines?: DraftLi
     <ul className="mt-3 space-y-1.5">
       {[...findings].sort((a, b) => order[a.severity] - order[b.severity]).map((f, i) => (
         <li key={i} className="flex items-start gap-2 text-sm">
-          {f.severity === "blocking" ? <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" /> : f.severity === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /> : <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}
+          {f.severity === "blocking" ? <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : f.severity === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /> : <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted" />}
           <span>{f.message}{f.nutrientId && f.code === "NUTRIENT_DATA_MISSING" && lines ? ` (${lines.filter((l) => !l.profile).length} unmatched line(s))` : ""}</span>
         </li>
       ))}
@@ -602,11 +644,13 @@ function StepExport({ draft, setDraft, flush, facts, findings }: { draft: Formul
   };
   const isDraft = !facts || !facts.finalExportAllowed || Boolean(draft.isSample);
   const base = (draft.productName || "formulation").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "");
+  const suffix = draft.isSample ? "_SAMPLE" : isDraft ? "_DRAFT" : "";
+  const statusText = draft.isSample ? "SAMPLE DATA - fictional project, not for packaging" : isDraft ? "DRAFT - unresolved issues" : "Passed all implemented checks";
 
   const exportJson = () => {
     const comp = computeDraft(draft);
-    download(`${base}${isDraft ? "_DRAFT" : ""}_calculation.json`, "application/json", JSON.stringify({
-      status: isDraft ? "DRAFT - unresolved issues" : "Passed all implemented checks",
+    download(`${base}${suffix}_calculation.json`, "application/json", JSON.stringify({
+      status: statusText,
       scope: facts?.scopeStatement,
       generatedAt: new Date().toISOString(),
       product: { name: draft.productName, brand: draft.brand, sku: draft.sku, category: draft.category },
@@ -622,18 +666,20 @@ function StepExport({ draft, setDraft, flush, facts, findings }: { draft: Formul
     for (const r of facts?.rows ?? []) {
       rows.push([r.name, r.unit, r.unroundedPerServing?.toString() ?? "unknown", r.declared?.display ?? "", r.percentDv?.declared.toString() ?? "", r.declared?.ruleId ?? "", r.declared ? `21 CFR 101.9${r.declared.paragraph}` : ""]);
     }
-    const header = [`# ${draft.productName || "Untitled"}${isDraft ? " (DRAFT - unresolved issues)" : ""}`, `# Serving size: ${facts?.servingSizeText ?? "n/a"}`];
-    download(`${base}${isDraft ? "_DRAFT" : ""}_nutrition.csv`, "text/csv", [...header, ...rows.map((r) => r.map((c) => sanitizeCsvCell(String(c))).join(","))].join("\n"));
+    const header = [`# ${draft.productName || "Untitled"}${isDraft ? ` (${statusText})` : ""}`, `# Serving size: ${facts?.servingSizeText ?? "n/a"}`];
+    download(`${base}${suffix}_nutrition.csv`, "text/csv", [...header, ...rows.map((r) => r.map((c) => sanitizeCsvCell(String(c))).join(","))].join("\n"));
   };
 
   return (
     <>
       <Card title="Data exports">
         <div className="space-y-3 text-sm">
-          {isDraft ? (
-            <p className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-amber-900"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Unresolved issues remain, so exports are marked DRAFT. Resolve the items in Review to export final values.</p>
+          {draft.isSample ? (
+            <p className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />This is a fictional sample project, so data exports are marked as sample data, not final values.</p>
+          ) : isDraft ? (
+            <p className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Unresolved issues remain, so exports are marked DRAFT. Resolve the items in Review to export final values.</p>
           ) : (
-            <p className="rounded-md bg-emerald-50 p-3 text-emerald-900">{facts!.scopeStatement}</p>
+            <p className="rounded-md bg-success-soft p-3 text-success">{facts!.scopeStatement}</p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button onClick={exportJson}>Download calculation (JSON)</Button>
@@ -647,9 +693,9 @@ function StepExport({ draft, setDraft, flush, facts, findings }: { draft: Formul
             <Field label="Note for this revision" className="min-w-0 flex-1"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Updated sugar level per R&D" /></Field>
             <Button variant="primary" disabled={busy} onClick={() => void saveRev()}>{busy ? "Saving…" : "Save revision"}</Button>
           </div>
-          {revError && <p role="alert" className="text-sm text-red-700">{revError}</p>}
-          {draft.history.length === 0 ? <p className="text-sm text-slate-500">No saved revisions yet.</p> : (
-            <ul className="divide-y divide-slate-100 text-sm">
+          {revError && <p role="alert" className="text-sm text-danger">{revError}</p>}
+          {draft.history.length === 0 ? <p className="text-sm text-muted">No saved revisions yet.</p> : (
+            <ul className="divide-y divide-line text-sm">
               {[...draft.history].reverse().map((h) => (
                 <li key={h.revision} className="flex items-center justify-between gap-2 py-1.5">
                   <span><b>Rev {h.revision}</b> · {new Date(h.savedAt).toLocaleString()} · {h.note}</span>
@@ -658,7 +704,7 @@ function StepExport({ draft, setDraft, flush, facts, findings }: { draft: Formul
               ))}
             </ul>
           )}
-          <p className="text-xs text-slate-500">Each revision is a permanent snapshot stored with your workspace, along with the calculation engine and rule set versions. Restoring copies it into the working draft; nothing is overwritten.</p>
+          <p className="text-xs text-muted">Each revision is a permanent snapshot stored with your workspace, along with the calculation engine and rule set versions. Restoring copies it into the working draft; nothing is overwritten.</p>
         </div>
       </Card>
     </>
@@ -667,31 +713,61 @@ function StepExport({ draft, setDraft, flush, facts, findings }: { draft: Formul
 
 /* ---------- Side panel ---------- */
 
-function LivePanel({ draft, facts, coverage, blocking }: { draft: FormulationDraft; facts: NutritionFactsResult | null; coverage: { complete: number; total: number }; blocking: Finding[] }) {
+function LivePanel({ draft, comp, blocking, onReview }: { draft: FormulationDraft; comp: DraftComputation; blocking: Finding[]; onReview: () => void }) {
+  const [scale, setScale] = useState<"fit" | "actual">("fit");
+  const facts = comp.facts;
+  const status = exportStatus(draft, comp);
+  const label = useMemo(() => (facts ? renderNutritionFactsSvg(facts, { widthIn: 2.5, draftNote: status.note }) : null), [facts, status.note]);
   const row = (n: NutrientId) => facts?.rows.find((r) => r.nutrientId === n);
-  const cal = row("energy");
   const added = row("added_sugars");
+  const warnings = comp.findings.filter((f) => f.severity === "warning").length;
   return (
-    <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
-      <Card title="Live summary">
-        <dl className="space-y-2 text-sm">
-          <div className="flex justify-between"><dt className="text-slate-600">Batch yield</dt><dd>{draft.finishedYield.value ? `${draft.finishedYield.value} ${UNIT_OPTIONS.find((u) => u.value === draft.finishedYield.unit)?.label}` : "—"}</dd></div>
-          <div className="flex justify-between"><dt className="text-slate-600">Container</dt><dd>{draft.container.value} {UNIT_OPTIONS.find((u) => u.value === draft.container.unit)?.label}</dd></div>
-          <div className="flex justify-between"><dt className="text-slate-600">Calories / serving</dt><dd className="font-medium">{cal?.declared?.display ?? "—"}</dd></div>
-          <div className="flex justify-between"><dt className="text-slate-600">Added sugars / container</dt><dd>{added?.perContainerUnrounded ? `${fmt(added.perContainerUnrounded.toString(), 2)} g` : "—"}</dd></div>
-          <div>
-            <div className="flex justify-between"><dt className="text-slate-600">Ingredient data coverage</dt><dd>{coverage.complete}/{coverage.total}</dd></div>
-            <div className="mt-1 h-1.5 rounded bg-slate-100"><div className="h-1.5 rounded bg-teal-600" style={{ width: `${coverage.total ? (coverage.complete / coverage.total) * 100 : 0}%` }} /></div>
-          </div>
-        </dl>
-      </Card>
-      {blocking.length > 0 ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          <p className="font-medium">Final export unavailable</p>
-          <p className="mt-1 text-xs">{blocking[0].message}{blocking.length > 1 ? ` (+${blocking.length - 1} more)` : ""}</p>
+    <aside aria-label="Live label preview and summary" className="no-print space-y-3 xl:sticky xl:top-20 xl:self-start">
+      <Card kicker="Live preview" title={label ? "Your label is taking shape" : "Label preview"} actions={label && (
+        <div role="group" aria-label="Preview scale" className="flex gap-1">
+          <Button size="sm" variant={scale === "fit" ? "primary" : "secondary"} aria-pressed={scale === "fit"} onClick={() => setScale("fit")}>Fit</Button>
+          <Button size="sm" variant={scale === "actual" ? "primary" : "secondary"} aria-pressed={scale === "actual"} onClick={() => setScale("actual")}>Actual size</Button>
         </div>
+      )}>
+        {label ? (
+          <div tabIndex={0} role="region" aria-label="Label preview (scrolls at actual size)" className="overflow-auto rounded-[var(--radius-control)] border border-line bg-white p-3">
+            {/* The label is rendered by the label module in black and white, independent of the app theme. */}
+            <div
+              role="img"
+              aria-label="Live Nutrition Facts label preview"
+              className={cx("mx-auto [&>svg]:h-auto", scale === "fit" ? "max-w-[280px] [&>svg]:w-full" : "w-max")}
+              dangerouslySetInnerHTML={{ __html: label.svg }}
+            />
+          </div>
+        ) : (
+          <EmptyState title="No label yet" art={<Art name="label-sticker" className="h-14 w-14" />}>
+            Add ingredients, the batch yield and a container. The label appears here as soon as the numbers add up.
+          </EmptyState>
+        )}
+      </Card>
+
+      <Card title="Batch summary">
+        <dl className="tabular space-y-2 text-sm">
+          <div className="flex justify-between gap-2"><dt className="text-muted">Ingredients</dt><dd>{draft.lines.length}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Batch quantity</dt><dd>{comp.calculation ? `${fmt(comp.calculation.totalIngredientMassG.div(1000).toString(), 2)} kg` : "—"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Finished yield</dt><dd>{draft.finishedYield.value ? `${draft.finishedYield.value} ${UNIT_OPTIONS.find((u) => u.value === draft.finishedYield.unit)?.label}` : "—"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Container</dt><dd>{draft.container.value} {UNIT_OPTIONS.find((u) => u.value === draft.container.unit)?.label}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Serving size</dt><dd className="text-right">{facts?.servingSizeText ?? "—"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Added sugars / container</dt><dd>{added?.perContainerUnrounded ? `${fmt(added.perContainerUnrounded.toString(), 2)} g` : "—"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Ingredient data coverage</dt><dd>{comp.coverage.complete}/{comp.coverage.total}</dd></div>
+        </dl>
+        <div className="mt-1"><Progress value={comp.coverage.complete} max={comp.coverage.total} label="Ingredient data coverage" /></div>
+      </Card>
+
+      {blocking.length > 0 ? (
+        <Alert tone="danger" title="Final export unavailable">
+          <p className="text-xs">{blocking[0].message}{blocking.length > 1 ? ` (+${blocking.length - 1} more)` : ""}</p>
+          <Button size="sm" variant="ghost" className="mt-1 -ml-2 text-danger" onClick={onReview}>See all issues</Button>
+        </Alert>
       ) : facts ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">No blocking issues. Check warnings in Review.</div>
+        <Alert tone="success" title="Ready for review">
+          <p className="text-xs">No blocking issues.{warnings ? ` ${warnings} warning${warnings > 1 ? "s" : ""} to check in Review.` : ""}{draft.isSample ? " Sample projects always export with a SAMPLE marking." : ""}</p>
+        </Alert>
       ) : null}
     </aside>
   );

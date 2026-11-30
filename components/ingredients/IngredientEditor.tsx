@@ -106,10 +106,10 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
         </Field>
       </div>
 
-      <div className="overflow-x-auto">
+      <div tabIndex={0} role="region" aria-label="Nutrient entry table (scrolls sideways)" className="relative overflow-x-auto">
         <table className="w-full min-w-[520px] text-sm">
           <thead>
-            <tr className="text-left text-xs text-slate-500">
+            <tr className="text-left text-xs text-muted">
               <th className="py-1 font-medium">Nutrient</th>
               <th className="py-1 font-medium">Amount</th>
               <th className="py-1 font-medium">Status</th>
@@ -119,12 +119,12 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
             {EDIT_NUTRIENTS.map((n) => {
               const v = p.nutrients[n];
               return (
-                <tr key={n} className="border-t border-slate-100">
+                <tr key={n} className="border-t border-line">
                   <td className="py-1 pr-2">{NUTRIENTS[n].name}</td>
                   <td className="py-1 pr-2">
                     <div className="flex items-center gap-1">
                       <Input aria-label={`${NUTRIENTS[n].name} amount`} inputMode="decimal" className="w-28" value={v?.amount === null || v?.amount === undefined ? "" : String(v.amount)} onChange={(e) => setNutrient(n, { amount: e.target.value })} />
-                      <span className="text-xs text-slate-500">{NUTRIENTS[n].unit}</span>
+                      <span className="text-xs text-muted">{NUTRIENTS[n].unit}</span>
                     </div>
                   </td>
                   <td className="py-1">
@@ -137,15 +137,15 @@ export function IngredientEditor({ initial, onSave, onCancel, saveLabel = "Save 
             })}
           </tbody>
         </table>
-        <p className="mt-2 text-xs text-slate-500">Leave a nutrient as Unknown if you do not have data. Unknown values block the final label; they are never treated as zero.</p>
+        <p className="mt-2 text-xs text-muted">Leave a nutrient as Unknown if you do not have data. Unknown values block the final label; they are never treated as zero.</p>
       </div>
 
-      <details className="rounded-md border border-slate-200 bg-white p-3" open={Boolean(p.allergens || p.role)}>
+      <details className="rounded-md border border-line bg-white p-3" open={Boolean(p.allergens || p.role)}>
         <summary className="cursor-pointer text-sm font-medium">Labeling: ingredient statement and allergens</summary>
         <div className="mt-3"><LabelingFields p={p} onChange={setP} /></div>
       </details>
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
       <div className="flex gap-2">
         <Button variant="primary" onClick={save}>{saveLabel}</Button>
         {onCancel && <Button onClick={onCancel}>Cancel</Button>}

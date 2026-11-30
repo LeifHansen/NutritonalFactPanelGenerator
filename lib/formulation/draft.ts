@@ -92,6 +92,14 @@ export const CATEGORY_OPTIONS: { value: BeverageCategory | string; label: string
   { value: "cannabis", label: "Cannabis beverage (in development)", disabled: true },
 ];
 
+/** Only the US FDA conventional-food rules are implemented. Others are listed as planned and cannot be chosen. */
+export const JURISDICTION_OPTIONS: { value: string; label: string; disabled?: boolean }[] = [
+  { value: "us_fda", label: "United States: FDA (conventional beverages)" },
+  { value: "us_ttb", label: "United States: TTB alcohol labeling (planned)", disabled: true },
+  { value: "us_state", label: "US state hemp and cannabis rules (planned)", disabled: true },
+  { value: "ca", label: "Canada (not planned yet)", disabled: true },
+];
+
 export const CONTAINER_TYPES = [
   { value: "can", label: "Can", word: "can" },
   { value: "bottle", label: "Bottle", word: "bottle" },
