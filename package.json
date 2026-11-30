@@ -9,9 +9,12 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "decimal.js": "^10.6.0",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
