@@ -59,7 +59,7 @@ export function buildNutritionFacts(input: NutritionFactsInput): NutritionFactsR
   if (!map.certain) findings.push({ code: "RACC_CATEGORY_REVIEW", severity: "warning", message: `RACC category for "${input.category}" needs review. ${map.note ?? ""}`.trim() });
   if (racc.reviewStatus === "needs_verification") findings.push({ code: "RACC_VALUE_UNVERIFIED", severity: "warning", message: `RACC value for "${racc.productCategory}" has not been verified against the current 21 CFR 101.12 table.` });
 
-  let serving = determineServingSize({ value: input.container.value, unit: input.container.unit }, input.servingOverrideMl ? Number(input.servingOverrideMl.value) : racc.raccMl);
+  const serving = determineServingSize({ value: input.container.value, unit: input.container.unit }, input.servingOverrideMl ? Number(input.servingOverrideMl.value) : racc.raccMl);
   if (input.servingOverrideMl) {
     findings.push({ code: "SERVING_OVERRIDE", severity: "warning", message: `Serving size overridden: ${input.servingOverrideMl.justification}` });
   }

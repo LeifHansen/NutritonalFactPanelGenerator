@@ -1,0 +1,246 @@
+import { FormulationInput, NutrientValueInput, calculateFormulation, Finding } from "../calculations/engine";
+import { dec } from "../decimal";
+import { NUTRIENTS, NutrientId } from "../nutrition/nutrients";
+import { EnergyMethod } from "../regulatory/fda/calories";
+import { buildNutritionFacts, FDA_MANDATORY_ORDER, NutritionFactsResult } from "../regulatory/fda/nutritionFacts";
+import { BeverageCategory } from "../regulatory/fda/serving";
+import { Unit, isMassUnit, toGrams } from "../units";
+
+/**
+ * Serializable formulation draft used by the UI. Every number is stored as a decimal string.
+ * `toEngineInput` is the only bridge to the calculation engine, so the UI never does nutrient math.
+ */
+export type AddedSugarClass = "added" | "not_added" | "unknown";
+export type Verification = "suggested_match" | "confirmed_usda" | "user_provided" | "verified_supplier" | "lab_verified";
+
+export interface IngredientProfile {
+  id: string;
+  name: string;
+  source: "usda" | "custom";
+  fdcId?: number;
+  usdaDataType?: string;
+  usdaDescription?: string;
+  sourceNote?: string;
+  densityGPerMl?: string;
+  addedSugar: AddedSugarClass;
+  verification: Verification;
+  nutrients: Partial<Record<NutrientId, NutrientValueInput>>;
+  warnings?: string[];
+  revision: number;
+  updatedAt: string;
+}
+
+export interface DraftLine {
+  lineId: string;
+  name: string;
+  quantity: string;
+  unit: Unit | "";
+  /** Snapshot of the profile used by this line, so later library edits never change it silently. */
+  profile?: IngredientProfile;
+}
+
+export interface DraftRevision {
+  revision: number;
+  savedAt: string;
+  note: string;
+  snapshot: Omit<FormulationDraft, "history">;
+}
+
+export interface FormulationDraft {
+  id: string;
+  productName: string;
+  brand: string;
+  sku: string;
+  category: BeverageCategory;
+  notes: string;
+  finishedYield: { kind: "volume" | "mass"; value: string; unit: Unit; finishedDensityGPerMl: string };
+  container: { type: string; value: string; unit: Unit; word: string };
+  energyMethod: EnergyMethod;
+  lines: DraftLine[];
+  createdAt: string;
+  updatedAt: string;
+  history: DraftRevision[];
+}
+
+export const CATEGORY_OPTIONS: { value: BeverageCategory | string; label: string; disabled?: boolean }[] = [
+  { value: "sparkling", label: "Sparkling beverage" },
+  { value: "still", label: "Still beverage" },
+  { value: "energy", label: "Energy drink" },
+  { value: "sports", label: "Sports drink" },
+  { value: "electrolyte", label: "Electrolyte beverage" },
+  { value: "juice", label: "Juice beverage" },
+  { value: "tea", label: "Tea" },
+  { value: "coffee", label: "Coffee beverage" },
+  { value: "dairy", label: "Dairy-based beverage" },
+  { value: "plant_based", label: "Plant-based beverage" },
+  { value: "functional", label: "Functional beverage" },
+  { value: "other", label: "Other conventional beverage" },
+  { value: "alcohol", label: "Alcoholic beverage (in development)", disabled: true },
+  { value: "hemp", label: "Hemp-derived cannabinoid beverage (in development)", disabled: true },
+  { value: "cannabis", label: "Cannabis beverage (in development)", disabled: true },
+];
+
+export const CONTAINER_TYPES = [
+  { value: "can", label: "Can", word: "can" },
+  { value: "bottle", label: "Bottle", word: "bottle" },
+  { value: "glass_bottle", label: "Glass bottle", word: "bottle" },
+  { value: "pouch", label: "Pouch", word: "pouch" },
+  { value: "carton", label: "Carton", word: "carton" },
+  { value: "other", label: "Other container", word: "container" },
+];
+
+export const CONTAINER_PRESETS: { value: string; unit: Unit; label: string }[] = [
+  ...["2", "4", "8", "8.4", "10", "12", "12.7", "16", "16.9", "19.2", "24", "32"].map((v) => ({ value: v, unit: "fl_oz_us" as Unit, label: `${v} fl oz` })),
+  ...["250", "330", "355", "500", "750"].map((v) => ({ value: v, unit: "mL" as Unit, label: `${v} mL` })),
+  { value: "1", unit: "L", label: "1 L" },
+];
+
+export const UNIT_OPTIONS: { value: Unit; label: string }[] = [
+  { value: "kg", label: "kg" }, { value: "g", label: "g" }, { value: "mg", label: "mg" },
+  { value: "lb", label: "lb" }, { value: "oz", label: "oz (weight)" },
+  { value: "L", label: "L" }, { value: "mL", label: "mL" }, { value: "gal_us", label: "US gal" },
+  { value: "qt_us", label: "US qt" }, { value: "pt_us", label: "US pt" }, { value: "fl_oz_us", label: "US fl oz" },
+];
+
+export const unitLabel = (u: Unit | "") => UNIT_OPTIONS.find((o) => o.value === u)?.label ?? u;
+
+export const newId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+export function emptyDraft(): FormulationDraft {
+  const now = new Date().toISOString();
+  return {
+    id: newId(),
+    productName: "",
+    brand: "",
+    sku: "",
+    category: "sparkling",
+    notes: "",
+    finishedYield: { kind: "volume", value: "", unit: "L", finishedDensityGPerMl: "" },
+    container: { type: "can", value: "12", unit: "fl_oz_us", word: "can" },
+    energyMethod: "GENERAL_FACTORS_4_4_9",
+    lines: [],
+    createdAt: now,
+    updatedAt: now,
+    history: [],
+  };
+}
+
+const ENGINE_NUTRIENTS: NutrientId[] = FDA_MANDATORY_ORDER.filter((n) => n !== "energy");
+
+/** Applies the user's added-sugar classification when the source does not report added sugars. */
+export function resolveAddedSugars(p: IngredientProfile): NutrientValueInput | undefined {
+  const reported = p.nutrients.added_sugars;
+  if (reported && reported.status !== "unknown") return reported;
+  const total = p.nutrients.total_sugars;
+  if (p.addedSugar === "not_added") {
+    return { amount: "0", per: total?.per ?? { value: 100, unit: "g" }, status: "explicit_zero", source: "Classified by user as not an added sugar" };
+  }
+  if (p.addedSugar === "added" && total && total.status !== "unknown") {
+    return { ...total, source: `${total.source ?? p.name}; all sugars classified as added by user` };
+  }
+  return { amount: null, per: total?.per ?? { value: 100, unit: "g" }, status: "unknown" };
+}
+
+export interface DraftComputation {
+  input: FormulationInput;
+  facts: NutritionFactsResult | null;
+  findings: Finding[];
+  coverage: { complete: number; total: number };
+  formulaPercent: Record<string, string | null>;
+  massG: Record<string, string | null>;
+}
+
+export function computeDraft(d: FormulationDraft): DraftComputation {
+  const pre: Finding[] = [];
+  const input: FormulationInput = {
+    ingredients: d.lines.map((l) => {
+      const p = l.profile;
+      if (!p) pre.push({ code: "INGREDIENT_UNMATCHED", severity: "blocking", lineId: l.lineId, message: `${l.name || "Unnamed line"}: match it to a USDA or custom ingredient.` });
+      else if (p.verification === "suggested_match") pre.push({ code: "MATCH_UNCONFIRMED", severity: "blocking", lineId: l.lineId, message: `${l.name}: the suggested match "${p.name}" has not been confirmed.` });
+      if (p && p.addedSugar === "unknown" && (!p.nutrients.added_sugars || p.nutrients.added_sugars.status === "unknown"))
+        pre.push({ code: "ADDED_SUGAR_UNCLASSIFIED", severity: "warning", lineId: l.lineId, message: `${l.name}: say whether its sugars are added sugars.` });
+      const nutrients = p ? { ...p.nutrients, added_sugars: resolveAddedSugars(p) } : {};
+      return {
+        lineId: l.lineId,
+        ingredientVersionId: p ? `${p.id}@${p.revision}` : "unmatched",
+        name: l.name || "Unnamed line",
+        quantity: { value: l.quantity === "" ? "NaN" : l.quantity, unit: (l.unit || "g") as Unit },
+        densityGPerMl: p?.densityGPerMl || undefined,
+        nutrients,
+      };
+    }),
+    finishedYield: {
+      kind: d.finishedYield.kind,
+      value: d.finishedYield.value || "0",
+      unit: d.finishedYield.unit,
+      finishedDensityGPerMl: d.finishedYield.finishedDensityGPerMl || undefined,
+    },
+  };
+
+  for (const l of d.lines) {
+    if (!l.unit) pre.push({ code: "LINE_UNIT_MISSING", severity: "blocking", lineId: l.lineId, message: `${l.name || "Unnamed line"}: choose a unit.` });
+    if (l.quantity === "" || isNaN(Number(l.quantity))) pre.push({ code: "LINE_QUANTITY_INVALID", severity: "blocking", lineId: l.lineId, message: `${l.name || "Unnamed line"}: enter a quantity.` });
+  }
+  if (d.lines.length === 0) pre.push({ code: "NO_INGREDIENTS", severity: "blocking", message: "Add at least one ingredient." });
+  if (!d.finishedYield.value) pre.push({ code: "FINISHED_YIELD_MISSING", severity: "blocking", message: "Enter the finished batch yield." });
+
+  // Lines with invalid quantities or no unit would make the engine throw; they are excluded from the
+  // run and already carry blocking findings, so final export stays disabled.
+  const valid = { ...input, ingredients: input.ingredients.filter((i, idx) => !isNaN(Number(i.quantity.value)) && d.lines[idx].unit !== "") };
+  let facts: NutritionFactsResult | null = null;
+  let findings: Finding[] = [...pre];
+  const massG: Record<string, string | null> = {};
+  const formulaPercent: Record<string, string | null> = {};
+  try {
+    const calc = calculateFormulation(valid, ENGINE_NUTRIENTS);
+    for (const l of d.lines) massG[l.lineId] = calc.ingredientMassesG[l.lineId]?.toString() ?? null;
+    const allMass = d.lines.every((l) => massG[l.lineId] !== null);
+    for (const l of d.lines) formulaPercent[l.lineId] = allMass && calc.totalIngredientMassG.gt(0) && massG[l.lineId] ? dec(massG[l.lineId]!).div(calc.totalIngredientMassG).mul(100).toString() : null;
+    if (d.lines.length && d.finishedYield.value && Number(d.container.value) > 0) {
+      facts = buildNutritionFacts({ calculation: calc, category: d.category, container: { value: d.container.value, unit: d.container.unit, word: d.container.word }, energyMethod: d.energyMethod });
+      findings = [...pre, ...facts.findings];
+    } else {
+      findings = [...pre, ...calc.findings];
+    }
+  } catch (e) {
+    findings.push({ code: "CALCULATION_ERROR", severity: "blocking", message: (e as Error).message });
+  }
+
+  // De-duplicate identical messages (engine and panel can report the same thing).
+  const seen = new Set<string>();
+  findings = findings.filter((f) => (seen.has(f.code + f.message) ? false : (seen.add(f.code + f.message), true)));
+
+  const complete = d.lines.filter((l) => l.profile && l.profile.verification !== "suggested_match" && ENGINE_NUTRIENTS.every((n) => {
+    const v = n === "added_sugars" ? resolveAddedSugars(l.profile!) : l.profile!.nutrients[n];
+    return v && v.status !== "unknown";
+  })).length;
+
+  return { input, facts, findings, coverage: { complete, total: d.lines.length }, formulaPercent, massG };
+}
+
+/** Grams of a line, for display; null when it needs a density. */
+export function lineMassG(l: DraftLine): string | null {
+  try {
+    if (!l.unit || l.quantity === "") return null;
+    if (isMassUnit(l.unit)) return toGrams(l.quantity, l.unit).toString();
+    if (!l.profile?.densityGPerMl) return null;
+    return toGrams(l.quantity, l.unit, l.profile.densityGPerMl).toString();
+  } catch {
+    return null;
+  }
+}
+
+export function snapshotRevision(d: FormulationDraft, note: string): FormulationDraft {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { history, ...snapshot } = d;
+  const revision = (d.history.at(-1)?.revision ?? 0) + 1;
+  return { ...d, history: [...d.history, { revision, savedAt: new Date().toISOString(), note, snapshot: JSON.parse(JSON.stringify(snapshot)) }] };
+}
+
+export function duplicateDraft(d: FormulationDraft): FormulationDraft {
+  const now = new Date().toISOString();
+  return { ...JSON.parse(JSON.stringify(d)), id: newId(), productName: `${d.productName || "Untitled"} (copy)`, createdAt: now, updatedAt: now, history: [] };
+}
+
+export const nutrientName = (n: NutrientId) => NUTRIENTS[n].name;
