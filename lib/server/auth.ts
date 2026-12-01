@@ -1,13 +1,14 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import { auditEvents, organizationMembers, organizations, sessions, users } from "@/database/schema";
 import type { Db } from "./db";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
+import { SESSION_COOKIE } from "../routes";
 
-export const SESSION_COOKIE = "bls_session";
-export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+export { SESSION_COOKIE };
+const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export type Role = "owner" | "editor" | "reviewer" | "viewer";
 
@@ -64,9 +65,11 @@ export async function logIn(db: Db, input: z.infer<typeof logInSchema>) {
   return { userId: user.id, organizationId: membership.organizationId };
 }
 
+/** Starts a session and clears this user's expired ones, so the sessions table does not grow forever. */
 export async function createSession(db: Db, userId: string, organizationId: string) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.expiresAt, new Date())));
   await db.insert(sessions).values({ tokenHash: hashToken(token), userId, organizationId, expiresAt });
   return { token, expiresAt };
 }

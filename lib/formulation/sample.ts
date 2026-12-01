@@ -1,7 +1,7 @@
 import { ALLERGENS, type AllergenProfile } from "../labeling/allergens";
 import type { NutrientValueInput } from "../calculations/engine";
 import type { NutrientId } from "../nutrition/nutrients";
-import { emptyDraft, newId, type DraftLine, type FormulationDraft, type IngredientProfile } from "./draft";
+import { emptyDraft, INGREDIENT_NUTRIENTS, newId, type DraftLine, type FormulationDraft, type IngredientProfile } from "./draft";
 
 /**
  * FICTIONAL SAMPLE PROJECT. The product, brand and every ingredient value below are invented
@@ -10,11 +10,9 @@ import { emptyDraft, newId, type DraftLine, type FormulationDraft, type Ingredie
  */
 export const SAMPLE_NOTE = "Fictional sample data for demonstration only. Not a real supplier specification.";
 
-const NUTRIENTS: NutrientId[] = ["total_fat", "saturated_fat", "trans_fat", "cholesterol", "sodium", "total_carbohydrate", "dietary_fiber", "total_sugars", "added_sugars", "protein", "vitamin_d", "calcium", "iron", "potassium"];
-
 function nutrients(values: Partial<Record<NutrientId, string>>): IngredientProfile["nutrients"] {
   const out: IngredientProfile["nutrients"] = {};
-  for (const n of NUTRIENTS) {
+  for (const n of INGREDIENT_NUTRIENTS) {
     const v = values[n];
     out[n] = (v === undefined || v === "0"
       ? { amount: "0", per: { value: "100", unit: "g" }, status: "explicit_zero" }

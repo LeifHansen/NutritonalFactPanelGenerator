@@ -1,7 +1,8 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull, max, sql } from "drizzle-orm";
 import { auditEvents, formulationRevisions, formulations, ingredients, ingredientVersions } from "@/database/schema";
-import type { FormulationDraft, DraftRevision, IngredientProfile } from "@/lib/formulation/draft";
+import type { FormulationDraft, DraftRevision, IngredientProfile, WorkingCopy } from "@/lib/formulation/draft";
 import { CALCULATION_ENGINE_VERSION } from "@/lib/calculations/engine";
 import { FDA_RULESET_VERSION } from "@/lib/regulatory/fda/sources";
 import type { Db } from "./db";
@@ -100,8 +101,6 @@ export async function deleteIngredient(db: Db, ctx: Ctx, id: string): Promise<bo
 
 // ---------------------------------------------------------------- formulations
 
-export type WorkingCopy = Omit<FormulationDraft, "history">;
-
 const stripHistory = (d: FormulationDraft | WorkingCopy): WorkingCopy => {
   const { history: _h, ...rest } = d as FormulationDraft; // eslint-disable-line @typescript-eslint/no-unused-vars
   return rest;
@@ -114,47 +113,69 @@ const columnsFrom = (d: WorkingCopy) => ({
   category: d.category,
 });
 
-/** Current working copies (without revision history), most recently updated first. */
-export async function listFormulations(db: Db, ctx: Ctx): Promise<FormulationDraft[]> {
-  const rows = await db
+/** A formulation the caller may see: same organization and not archived. */
+const visible = (ctx: Ctx, id: string) => and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt));
+
+/**
+ * Current working copies (without revision history), most recently updated first. Pass a limit
+ * when only the first few are shown, so the rest are never read or sent.
+ */
+export async function listFormulations(db: Db, ctx: Ctx, limit?: number): Promise<FormulationDraft[]> {
+  const query = db
     .select()
     .from(formulations)
     .where(and(eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt)))
     .orderBy(desc(formulations.updatedAt));
+  const rows = await (limit ? query.limit(limit) : query);
   return rows.map((r) => ({ ...(r.workingCopy as WorkingCopy), id: r.id, updatedAt: r.updatedAt.toISOString(), history: [] }));
 }
 
+/** One insert: the id and timestamps are chosen here so the stored working copy carries them from the start. */
 export async function createFormulation(db: Db, ctx: Ctx, draft: FormulationDraft | WorkingCopy): Promise<{ draft: FormulationDraft; version: number }> {
-  const wc = stripHistory(draft);
+  const id = randomUUID();
+  const now = new Date();
+  const stored: WorkingCopy = { ...stripHistory(draft), id, createdAt: now.toISOString(), updatedAt: now.toISOString() };
   const [row] = await db
     .insert(formulations)
-    .values({ organizationId: ctx.organizationId, ...columnsFrom(wc), workingCopy: wc, createdBy: ctx.userId })
-    .returning();
-  const stored: WorkingCopy = { ...wc, id: row.id, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
-  await db.update(formulations).set({ workingCopy: stored }).where(eq(formulations.id, row.id));
-  await audit(db, ctx, "formulation.created", "formulation", row.id);
+    .values({ id, organizationId: ctx.organizationId, ...columnsFrom(stored), workingCopy: stored, createdBy: ctx.userId, createdAt: now, updatedAt: now })
+    .returning({ version: formulations.version });
+  await audit(db, ctx, "formulation.created", "formulation", id);
   return { draft: { ...stored, history: [] }, version: row.version };
 }
 
+/** Revision list without the snapshots, which can be large and are only needed on restore. */
 async function loadHistory(db: Db, ctx: Ctx, id: string): Promise<DraftRevision[]> {
   const revs = await db
-    .select()
+    .select({ revision: formulationRevisions.revision, createdAt: formulationRevisions.createdAt, note: formulationRevisions.note })
     .from(formulationRevisions)
     .where(and(eq(formulationRevisions.formulationId, id), eq(formulationRevisions.organizationId, ctx.organizationId)))
     .orderBy(formulationRevisions.revision);
-  return revs.map((r) => ({ revision: r.revision, savedAt: r.createdAt.toISOString(), note: r.note, snapshot: r.snapshot as WorkingCopy }));
+  return revs.map((r) => ({ revision: r.revision, savedAt: r.createdAt.toISOString(), note: r.note }));
+}
+
+async function loadWorkingCopy(db: Db, ctx: Ctx, id: string): Promise<{ workingCopy: WorkingCopy; version: number } | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await db.select().from(formulations).where(visible(ctx, id)).limit(1);
+  if (!row) return null;
+  return { workingCopy: { ...(row.workingCopy as WorkingCopy), id: row.id, updatedAt: row.updatedAt.toISOString() }, version: row.version };
 }
 
 export async function getFormulation(db: Db, ctx: Ctx, id: string): Promise<{ draft: FormulationDraft; version: number } | null> {
-  if (!isUuid(id)) return null;
+  const found = await loadWorkingCopy(db, ctx, id);
+  if (!found) return null;
+  return { draft: { ...found.workingCopy, history: await loadHistory(db, ctx, id) }, version: found.version };
+}
+
+/** The stored snapshot of one saved revision, or null when the revision or its formulation is not visible. */
+export async function getRevisionSnapshot(db: Db, ctx: Ctx, id: string, revision: number): Promise<WorkingCopy | null> {
+  if (!isUuid(id) || !Number.isInteger(revision) || revision < 1) return null;
   const [row] = await db
-    .select()
-    .from(formulations)
-    .where(and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt)))
+    .select({ snapshot: formulationRevisions.snapshot })
+    .from(formulationRevisions)
+    .innerJoin(formulations, eq(formulations.id, formulationRevisions.formulationId))
+    .where(and(visible(ctx, id), eq(formulationRevisions.organizationId, ctx.organizationId), eq(formulationRevisions.revision, revision)))
     .limit(1);
-  if (!row) return null;
-  const wc = row.workingCopy as WorkingCopy;
-  return { draft: { ...wc, id: row.id, updatedAt: row.updatedAt.toISOString(), history: await loadHistory(db, ctx, id) }, version: row.version };
+  return row ? (row.snapshot as WorkingCopy) : null;
 }
 
 export type UpdateResult = { ok: true; version: number; updatedAt: string } | { ok: false; reason: "not_found" | "conflict"; currentVersion?: number };
@@ -167,14 +188,10 @@ export async function updateFormulation(db: Db, ctx: Ctx, id: string, draft: For
   const rows = await db
     .update(formulations)
     .set({ ...columnsFrom(wc), workingCopy: wc, version: sql`${formulations.version} + 1`, updatedAt: now })
-    .where(and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), eq(formulations.version, expectedVersion), isNull(formulations.archivedAt)))
+    .where(and(visible(ctx, id), eq(formulations.version, expectedVersion)))
     .returning({ version: formulations.version });
   if (rows.length) return { ok: true, version: rows[0].version, updatedAt: wc.updatedAt };
-  const [existing] = await db
-    .select({ version: formulations.version })
-    .from(formulations)
-    .where(and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt)))
-    .limit(1);
+  const [existing] = await db.select({ version: formulations.version }).from(formulations).where(visible(ctx, id)).limit(1);
   return existing ? { ok: false, reason: "conflict", currentVersion: existing.version } : { ok: false, reason: "not_found" };
 }
 
@@ -183,7 +200,7 @@ export async function archiveFormulation(db: Db, ctx: Ctx, id: string): Promise<
   const rows = await db
     .update(formulations)
     .set({ archivedAt: new Date() })
-    .where(and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt)))
+    .where(visible(ctx, id))
     .returning({ id: formulations.id });
   if (rows.length) await audit(db, ctx, "formulation.archived", "formulation", id);
   return rows.length > 0;
@@ -205,11 +222,7 @@ export async function restoreFormulation(db: Db, ctx: Ctx, id: string): Promise<
 export async function createRevision(db: Db, ctx: Ctx, id: string, note: string): Promise<DraftRevision | null> {
   if (!isUuid(id)) return null;
   return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select()
-      .from(formulations)
-      .where(and(eq(formulations.id, id), eq(formulations.organizationId, ctx.organizationId), isNull(formulations.archivedAt)))
-      .limit(1);
+    const [row] = await tx.select({ workingCopy: formulations.workingCopy }).from(formulations).where(visible(ctx, id)).limit(1);
     if (!row) return null;
     const [{ last }] = await tx.select({ last: max(formulationRevisions.revision) }).from(formulationRevisions).where(eq(formulationRevisions.formulationId, id));
     const revision = (last ?? 0) + 1;
@@ -225,18 +238,17 @@ export async function createRevision(db: Db, ctx: Ctx, id: string, note: string)
         rulesetVersion: FDA_RULESET_VERSION,
         createdBy: ctx.userId,
       })
-      .returning();
+      .returning({ createdAt: formulationRevisions.createdAt });
     await audit(tx, ctx, "formulation.revision_saved", "formulation", id, { revision });
-    return { revision, savedAt: rev.createdAt.toISOString(), note, snapshot: rev.snapshot as WorkingCopy };
+    return { revision, savedAt: rev.createdAt.toISOString(), note };
   });
 }
 
+/** Copies the working copy only; the source's revision history is never loaded. */
 export async function duplicateFormulation(db: Db, ctx: Ctx, id: string): Promise<{ draft: FormulationDraft; version: number } | null> {
-  const src = await getFormulation(db, ctx, id);
+  const src = await loadWorkingCopy(db, ctx, id);
   if (!src) return null;
-  const copy = stripHistory(JSON.parse(JSON.stringify(src.draft)) as FormulationDraft);
-  copy.productName = `${src.draft.productName || "Untitled"} (copy)`;
-  const created = await createFormulation(db, ctx, copy);
+  const created = await createFormulation(db, ctx, { ...src.workingCopy, productName: `${src.workingCopy.productName || "Untitled"} (copy)` });
   await audit(db, ctx, "formulation.duplicated", "formulation", created.draft.id, { from: id });
   return created;
 }

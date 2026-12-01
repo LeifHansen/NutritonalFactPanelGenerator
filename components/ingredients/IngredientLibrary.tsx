@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { IngredientProfile } from "@/lib/formulation/draft";
-import { ApiError, deleteIngredient, listIngredients, saveIngredient } from "@/lib/formulation/api";
+import { blankProfile, type IngredientProfile } from "@/lib/formulation/draft";
+import { deleteIngredient, errorMessage, listIngredients, saveIngredient } from "@/lib/formulation/api";
 import { Badge, Button, Card } from "@/components/shared/ui";
-import { IngredientEditor, blankProfile } from "./IngredientEditor";
+import { IngredientEditor } from "./IngredientEditor";
 import { UsdaSearch } from "./UsdaSearch";
 
 export function IngredientLibrary() {
@@ -13,7 +13,7 @@ export function IngredientLibrary() {
   const [editing, setEditing] = useState<IngredientProfile | null>(null);
   const [mode, setMode] = useState<"none" | "custom" | "usda">("none");
   const refresh = useCallback(() => {
-    listIngredients().then(setItems).catch((e) => setError(e instanceof ApiError ? e.message : "Could not load ingredients."));
+    listIngredients().then(setItems).catch((e) => setError(errorMessage(e, "Could not load ingredients.")));
   }, []);
   useEffect(refresh, [refresh]);
   const run = async (fn: () => Promise<unknown>) => {
@@ -23,7 +23,7 @@ export function IngredientLibrary() {
       refresh();
       setMode("none");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "That did not work. Try again.");
+      setError(errorMessage(e, "That did not work. Try again."));
     }
   };
 

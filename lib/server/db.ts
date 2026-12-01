@@ -17,8 +17,3 @@ export function getDb(): Db {
   instance = drizzle(client, { schema }) as unknown as Db;
   return instance;
 }
-
-/** Tests inject an in-process PGlite database. */
-export function setDbForTests(db: Db | null) {
-  instance = db;
-}

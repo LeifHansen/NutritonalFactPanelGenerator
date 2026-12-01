@@ -1,5 +1,5 @@
 import type { DraftComputation, FormulationDraft } from "../formulation/draft";
-import { CALCULATION_ENGINE_VERSION, Finding } from "../calculations/engine";
+import { CALCULATION_ENGINE_VERSION, Finding, bySeverity } from "../calculations/engine";
 import { NUTRIENTS, NutrientId } from "../nutrition/nutrients";
 import { DV_ADULTS_2016 } from "../regulatory/fda/dailyValues";
 import { FDA_RULESET_VERSION } from "../regulatory/fda/sources";
@@ -23,9 +23,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 function findingsTable(title: string, findings: Finding[]) {
   if (!findings.length) return `<h3>${esc(title)}</h3><p>None.</p>`;
-  const order = { blocking: 0, warning: 1, info: 2 };
   return `<h3>${esc(title)}</h3><table><thead><tr><th>Severity</th><th>Code</th><th>Detail</th></tr></thead><tbody>${[...findings]
-    .sort((a, b) => order[a.severity] - order[b.severity])
+    .sort(bySeverity)
     .map((f) => `<tr><td>${esc(f.severity.toUpperCase())}</td><td><code>${esc(f.code)}</code></td><td>${esc(f.message)}</td></tr>`)
     .join("")}</tbody></table>`;
 }

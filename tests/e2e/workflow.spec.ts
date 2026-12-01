@@ -111,6 +111,17 @@ test("batch sheet to reviewed nutrition values", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Lemon Lime Sparkling Water/ })).toBeVisible();
   await page.getByRole("button", { name: /Export/ }).first().click();
   await expect(page.getByText(/Rev 1/)).toBeVisible();
+
+  // The history arrives without snapshots; restoring fetches that one revision and copies it into the draft.
+  const opened = await page.request.get(page.url().replace("/formulations/", "/api/formulations/"));
+  expect((await opened.json()).draft.history).toEqual([{ revision: 1, savedAt: expect.any(String), note: "Saved revision" }]);
+  await page.getByRole("button", { name: /Import/ }).first().click();
+  await page.getByLabel("Product name").fill("Renamed after the revision");
+  await expect(page.getByRole("heading", { name: "Renamed after the revision" })).toBeVisible();
+  await page.getByRole("button", { name: /Export/ }).first().click();
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("heading", { name: /Lemon Lime Sparkling Water/ })).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
 });
 
 test("pages require login and data is private to each organization", async ({ page, browser }) => {

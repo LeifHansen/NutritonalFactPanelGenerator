@@ -5,30 +5,26 @@ import type { DraftComputation, FormulationDraft } from "@/lib/formulation/draft
 import { MIN_WIDTH_IN, renderNutritionFactsSvg } from "@/lib/exports/nutritionFactsSvg";
 import { buildAuditReportHtml } from "@/lib/exports/auditReport";
 import { downloadBlob, downloadText, svgToPdf, svgToPng } from "@/lib/exports/browserExport";
+import { exportStatus, fileBase } from "@/lib/exports/status";
 import { Badge, Button, Card, Field, Input } from "@/components/shared/ui";
+import type { UpdateDraft } from "./types";
 
-export function fileBase(d: FormulationDraft) {
-  return (d.productName || "formulation").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "");
-}
-
-/** Status shared by every export: final only when nothing blocks and the project is not sample data. */
-export function exportStatus(d: FormulationDraft, c: DraftComputation, renderErrors: string[] = []) {
-  if (d.isSample) return { final: false, note: "SAMPLE DATA – NOT FOR PACKAGING", suffix: "_SAMPLE" };
-  const blocked = !c.facts?.finalExportAllowed || renderErrors.length > 0;
-  return blocked ? { final: false, note: "DRAFT – NOT FOR PACKAGING – UNRESOLVED ISSUES", suffix: "_DRAFT" } : { final: true, note: null, suffix: "" };
-}
-
-export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; update: (p: Partial<FormulationDraft>) => void; comp: DraftComputation }) {
+export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; update: UpdateDraft; comp: DraftComputation }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const widthText = draft.labeling?.labelWidthIn ?? "2.5";
   const widthIn = Number(widthText);
   const widthValid = Number.isFinite(widthIn) && widthIn > 0 && widthIn <= 12;
-  const pre = useMemo(() => (comp.facts && widthValid ? renderNutritionFactsSvg(comp.facts, { widthIn }) : null), [comp.facts, widthIn, widthValid]);
-  const status = exportStatus(draft, comp, pre?.errors);
-  const label = useMemo(() => (comp.facts && widthValid ? renderNutritionFactsSvg(comp.facts, { widthIn, draftNote: status.note }) : null), [comp.facts, widthIn, widthValid, status.note]);
+  // The plain render decides whether the panel fits. It is also the final artwork; only a draft
+  // or sample needs a second render with its warning band.
+  const plain = useMemo(() => (comp.facts && widthValid ? renderNutritionFactsSvg(comp.facts, { widthIn }) : null), [comp.facts, widthIn, widthValid]);
+  const status = exportStatus(draft, comp, plain?.errors);
+  const label = useMemo(
+    () => (comp.facts && plain && status.note ? renderNutritionFactsSvg(comp.facts, { widthIn, draftNote: status.note }) : plain),
+    [comp.facts, plain, widthIn, status.note],
+  );
   const base = fileBase(draft);
-  const setLabeling = (patch: NonNullable<FormulationDraft["labeling"]>) => update({ labeling: { ...draft.labeling, ...patch } });
+  const setLabeling = (patch: NonNullable<FormulationDraft["labeling"]>) => update((d) => ({ labeling: { ...d.labeling, ...patch } }));
 
   const run = async (key: string, fn: () => Promise<void> | void) => {
     setBusy(key);
@@ -61,7 +57,7 @@ export function LabelExport({ draft, update, comp }: { draft: FormulationDraft; 
                 <Input inputMode="decimal" className="w-28" value={widthText} onChange={(e) => setLabeling({ labelWidthIn: e.target.value })} />
               </Field>
               {!widthValid && <p className="text-danger">Enter a width between 0 and 12 inches.</p>}
-              {pre?.errors.map((e, i) => <p key={i} className="text-danger">{e}</p>)}
+              {plain?.errors.map((e, i) => <p key={i} className="text-danger">{e}</p>)}
               {!status.final && (
                 <p className="rounded-md bg-warning-soft p-2 text-warning">
                   {draft.isSample ? "This is a fictional sample project, so every export is marked SAMPLE." : "Exports carry a DRAFT band above the panel until the blocking issues in Review are resolved."}

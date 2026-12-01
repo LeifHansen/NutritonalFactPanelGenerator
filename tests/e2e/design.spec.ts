@@ -41,9 +41,12 @@ test("dashboard hero, workflow tiles and sample project", async ({ page }) => {
 
 test("workspace stages pass automated accessibility checks", async ({ page }) => {
   const url = await signUpWithSample(page);
-  for (const step of ["ingredients", "packaging", "review", "export"]) {
+  // Each stage is checked once its own content is on screen (the import and export stages load on demand).
+  const stages = { import: "Import a batch sheet", ingredients: "Ingredients", packaging: "Packaging", review: "Nutrition results", export: "Revision history" };
+  for (const [step, heading] of Object.entries(stages)) {
     await page.goto(`${url}?step=${step}`);
     await expect(page.getByText("All changes saved")).toBeVisible();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
   }
   await page.goto("/ingredients");
