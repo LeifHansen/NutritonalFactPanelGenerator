@@ -13,7 +13,10 @@ export function getDb(): Db {
   if (instance) return instance;
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set. See docs/DEPLOYMENT.md.");
-  const client = postgres(url, { max: 10 });
+  // prepare: false keeps queries working through a transaction-mode connection pooler, which is
+  // what hosted Postgres providers hand out by default. idle_timeout lets an idle server
+  // instance give its connections back instead of holding them open.
+  const client = postgres(url, { max: 10, prepare: false, idle_timeout: 20 });
   instance = drizzle(client, { schema }) as unknown as Db;
   return instance;
 }
