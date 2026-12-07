@@ -15,6 +15,8 @@ export interface SheetGrid {
   rows: Grid;
   /** Cells whose value came from a cached formula result (never recalculated). */
   formulaCells: { row: number; col: number }[];
+  /** Set when the grid was rebuilt from the text of a PDF page, where rows and columns are inferred. */
+  origin?: "pdf";
 }
 
 export type ColumnRole = "ingredient" | "quantity" | "unit" | "percent" | "sku" | "notes" | "ignore";
@@ -110,10 +112,31 @@ export function proposeMapping(rows: Grid, headerRow = detectHeaderRow(rows)): C
       seenIngredient = true;
     }
   });
+  // A column with no heading whose cells are all units ("kg", "g", "L") is the unit column.
+  if (!columns.includes("unit")) {
+    const body = rows.slice(headerRow + 1, headerRow + 51);
+    const unitColumn = columns.findIndex((role, i) => {
+      if (role !== "ignore" || header[i]) return false;
+      const cells = body.map((r) => cellText(r[i])).filter(Boolean);
+      return cells.length >= 2 && cells.filter((c) => parseUnit(c) !== null).length >= cells.length * 0.8;
+    });
+    if (unitColumn >= 0) columns[unitColumn] = "unit";
+  }
   return { headerRow, columns, headerUnits: header.map((h, i) => (columns[i] === "quantity" ? headerUnit(h) : null)) };
 }
 
 const TOTAL_RE = /^(sub\s*-?\s*total|total|grand total|batch total|totals?)\b/i;
+/** A page number on its own, such as "Page 2", "Page 2 of 5" or "2 / 5". */
+const PAGE_FURNITURE_RE = /^(page\s*\d+(\s*(of|\/)\s*\d+)?|\d+\s*(of|\/)\s*\d+)$/i;
+
+/** "Row 4", "Rows 4 and 9", "Rows 4, 9, 12 and 3 more" (numbered as the user sees them, from 1). */
+function rowList(rows: number[]): string {
+  const shown = rows.slice(0, 6).map((r) => r + 1);
+  const more = rows.length - shown.length;
+  if (shown.length === 1) return `Row ${shown[0]}`;
+  if (more > 0) return `Rows ${shown.join(", ")} and ${more} more`;
+  return `Rows ${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
 
 /** Parses "1,250.5", "1 250", "25 kg" (number part only). Returns null for non-numbers. */
 export function parseNumber(c: Cell): string | null {
@@ -167,12 +190,25 @@ export function extractLines(sheet: SheetGrid, mapping: ColumnMapping): ImportPr
   if (iName < 0) findings.push({ severity: "blocking", message: "No ingredient column is mapped." });
   if (iQty < 0 && iPct < 0) findings.push({ severity: "blocking", message: "Map a quantity or a percentage column." });
 
+  const fromPdf = sheet.origin === "pdf";
+  if (fromPdf) {
+    findings.push({ severity: "warning", message: "This sheet was read from a PDF, where rows and columns are worked out from where the text sits on the page. Compare each line with the original. A name that wraps onto a second line in the PDF comes in as a row of its own." });
+  }
+  const headerKey = (rows[mapping.headerRow] ?? []).map(cellText).join("\u0001");
+  const repeatedHeaders: number[] = [];
+  const outsideTable: number[] = [];
+
   const formulaRows = new Set(sheet.formulaCells.map((f) => f.row));
   for (let r = mapping.headerRow + 1; r < rows.length; r++) {
     const row = rows[r] ?? [];
     const name = iName >= 0 ? cellText(row[iName]) : "";
     const allBlank = row.every((c) => cellText(c) === "");
     if (allBlank) continue;
+    // A long table repeats its headings at the top of each printed page.
+    if (row.map(cellText).join("\u0001") === headerKey) {
+      repeatedHeaders.push(r);
+      continue;
+    }
 
     let q: string | null = null;
     let rawUnit: string | null = null;
@@ -188,6 +224,11 @@ export function extractLines(sheet: SheetGrid, mapping: ColumnMapping): ImportPr
 
     if (TOTAL_RE.test(name)) {
       declaredTotals.push({ row: r, label: name, quantity: q, unit });
+      continue;
+    }
+    // A PDF page also carries text that is not in the table: footers, page numbers, sign-off lines.
+    if (fromPdf && iName >= 0 && q === null && pct === null && (!name || PAGE_FURNITURE_RE.test(name))) {
+      outsideTable.push(r);
       continue;
     }
 
@@ -209,6 +250,9 @@ export function extractLines(sheet: SheetGrid, mapping: ColumnMapping): ImportPr
       issues,
     });
   }
+
+  if (repeatedHeaders.length) findings.push({ severity: "info", row: repeatedHeaders[0], message: `${rowList(repeatedHeaders)} ${repeatedHeaders.length === 1 ? "repeats" : "repeat"} the column headings and ${repeatedHeaders.length === 1 ? "was" : "were"} left out.` });
+  if (outsideTable.length) findings.push({ severity: "info", row: outsideTable[0], message: `${rowList(outsideTable)} ${outsideTable.length === 1 ? "has" : "have"} no ingredient or quantity (text outside the table, such as a footer) and ${outsideTable.length === 1 ? "was" : "were"} left out.` });
 
   const names = new Map<string, number>();
   for (const l of lines) {

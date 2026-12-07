@@ -22,7 +22,7 @@ The same engine runs on the server for saved results and in the browser for the 
 
 ## 2. Five-step workflow (from Leif's UX concept)
 
-1. **Import**: upload XLSX/CSV or paste/enter manually; product name, category, batch yield, container.
+1. **Import**: upload XLSX, CSV or a text PDF, or paste/enter manually; product name, category, batch yield, container.
 2. **Ingredients**: spreadsheet-style table (Ingredient, Quantity, Unit, Weight, Formula %, Source, Status) with ranked match suggestions; ambiguous matches never auto-confirmed.
 3. **Packaging**: container type and preset volumes, exact fill volume; serving size determined by RACC logic.
 4. **Review**: unrounded vs declared values, %DV, per serving / container / 100 mL / 100 g, data coverage ("5/6 ingredients complete"), blocking issues explained in plain language.
@@ -53,6 +53,7 @@ USDA does not report added sugars for Foundation/SR Legacy foods, so added-sugar
 | 10 | FDA rounding, DVs, RACC, serving size, calories | first version done; items marked for verification below |
 | 6–7 | USDA service, cache, curated seed | service + cache done; curated seed pending (needs live USDA access) |
 | 8 | XLSX/CSV import with column mapping and preview | done |
+| 8b | PDF batch sheet import (text PDFs; tables rebuilt from text positions, same mapping and preview) | done; scans need OCR, which is not built |
 | 9 | Formulation editor (five-step UI) | done (saved to the organization's database with autosave) |
 | 11 | SVG Nutrition Facts renderer + PDF/PNG export | done |
 | 12 | Ingredient statement, allergens, calculation report | done |

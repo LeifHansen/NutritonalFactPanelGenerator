@@ -2,8 +2,6 @@ import "server-only";
 import ExcelJS from "exceljs";
 import type { Cell, SheetGrid } from "./batchSheet";
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
 /**
  * Reads an .xlsx workbook into grids. ExcelJS never executes macros or formulas: formula cells
  * contribute their cached result and are recorded so the preview can ask the user to confirm them.
@@ -51,20 +49,4 @@ function toCell(v: unknown, onFormula: () => void): Cell {
     if ("error" in o) return null;
   }
   return null;
-}
-
-/** Validates an upload by size, extension and file signature before parsing. */
-export function validateUpload(name: string, bytes: Uint8Array): { kind: "xlsx" | "csv" } | { error: string } {
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return { error: "File is larger than 5 MB." };
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".xlsm") || lower.endsWith(".xls")) return { error: "Only .xlsx and .csv files are supported. Save macro-enabled or legacy workbooks as .xlsx first." };
-  if (lower.endsWith(".xlsx")) {
-    const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-    return isZip ? { kind: "xlsx" } : { error: "This .xlsx file is not a valid workbook." };
-  }
-  if (lower.endsWith(".csv") || lower.endsWith(".txt") || lower.endsWith(".tsv")) {
-    if (bytes.subarray(0, 4096).some((b) => b === 0)) return { error: "This CSV file contains binary data." };
-    return { kind: "csv" };
-  }
-  return { error: "Unsupported file type. Upload .xlsx or .csv." };
 }

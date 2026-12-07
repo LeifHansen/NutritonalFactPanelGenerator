@@ -4,6 +4,7 @@ import { Download, FileUp } from "lucide-react";
 import { downloadText } from "@/lib/exports/browserExport";
 import { readBatchSheet } from "@/lib/formulation/api";
 import { ColumnRole, ImportLine, ImportPreview, SheetGrid, extractLines, parseDelimitedText, proposeMapping, scalePercentLines } from "@/lib/imports/batchSheet";
+import { ACCEPTED_EXTENSIONS, MAX_UPLOAD_BYTES, TOO_LARGE_MESSAGE } from "@/lib/imports/upload";
 import { UNIT_OPTIONS } from "@/lib/formulation/draft";
 import { Unit } from "@/lib/units";
 import { Badge, Button, Card, Field, Input, Select, cx } from "@/components/shared/ui";
@@ -23,7 +24,8 @@ const ROLE_OPTIONS: { value: ColumnRole; label: string }[] = [
 
 /**
  * Upload or paste a batch sheet, review the detected columns, then hand the confirmed lines to the
- * formulation. Nothing is saved until the user clicks a "use" button.
+ * formulation. A PDF is read on the server into one sheet per page. Nothing is saved until the user
+ * clicks a "use" button.
  */
 export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: ImportPreview["metadata"], mode: "replace" | "append") => void }) {
   const [mode, setMode] = useState<"upload" | "paste">("upload");
@@ -33,6 +35,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
   const [columns, setColumns] = useState<ColumnRole[] | null>(null);
   const [pasted, setPasted] = useState("");
   const [error, setError] = useState("");
+  const [notices, setNotices] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [batchWeight, setBatchWeight] = useState({ value: "", unit: "kg" as Unit });
   const [fileName, setFileName] = useState("");
@@ -51,12 +54,22 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
   };
 
   const upload = async (f: File) => {
-    setBusy(true);
     setError("");
+    setNotices([]);
+    if (f.size > MAX_UPLOAD_BYTES) {
+      setFileName("");
+      setSheets(null);
+      setError(TOO_LARGE_MESSAGE);
+      return;
+    }
+    setBusy(true);
     setFileName(f.name);
     try {
-      loadSheets(await readBatchSheet(f));
+      const read = await readBatchSheet(f);
+      setNotices(read.notices);
+      loadSheets(read.sheets);
     } catch (e) {
+      setFileName("");
       setError((e as Error).message);
       setSheets(null);
     } finally {
@@ -100,7 +113,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
     <Card title="Import a batch sheet" actions={
       <div className="flex rounded-md border border-line p-0.5 text-xs">
         {(["upload", "paste"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setSheets(null); setError(""); }} className={cx("rounded px-2 py-1 pointer-coarse:min-h-11", mode === m ? "bg-primary font-semibold text-white" : "text-ink hover:bg-canvas-deep")}>
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setSheets(null); setError(""); setNotices([]); }} className={cx("rounded px-2 py-1 pointer-coarse:min-h-11", mode === m ? "bg-primary font-semibold text-white" : "text-ink hover:bg-canvas-deep")}>
             {m === "upload" ? "Upload file" : "Paste table"}
           </button>
         ))}
@@ -117,23 +130,33 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
             >
               <FileUp className="h-6 w-6 text-primary" aria-hidden />
               <span className="font-semibold">{busy ? "Reading…" : fileName ? `Loaded ${fileName}` : "Drop a batch sheet here, or choose a file"}</span>
-              <span className="text-xs text-muted">.xlsx, .csv or .tsv, up to 5 MB. Nothing is saved until you confirm the mapping.</span>
-              <input type="file" accept=".xlsx,.csv,.tsv,.txt" className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <span className="text-xs text-muted">.xlsx, .csv, .tsv or .pdf, up to 4 MB. Nothing is saved until you confirm the mapping.</span>
+              <input type="file" accept={ACCEPTED_EXTENSIONS} className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             </label>
             <Button size="sm" variant="ghost" onClick={() => downloadText("batch_sheet_template.csv", "text/csv", BATCH_TEMPLATE)}><Download className="h-4 w-4" aria-hidden />Download a blank template (CSV)</Button>
           </div>
         ) : (
           <div className="space-y-2">
             <textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={6} placeholder={"Paste rows copied from a spreadsheet, including the header row.\nIngredient\tQuantity\tUnit"} className="w-full rounded-md border border-line-strong p-2 font-mono text-xs" />
-            <Button onClick={() => loadSheets([parseDelimitedText(pasted)])} disabled={!pasted.trim()}>Read pasted table</Button>
+            <Button onClick={() => { setNotices([]); loadSheets([parseDelimitedText(pasted)]); }} disabled={!pasted.trim()}>Read pasted table</Button>
           </div>
         )}
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        {notices.length > 0 && (
+          <ul aria-label="How this file was read" className="space-y-1">
+            {notices.map((n, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs">
+                <Badge tone="amber">Check</Badge>
+                <span>{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {sheet && (
           <div className="grid gap-3 sm:grid-cols-3">
             {sheets!.length > 1 && (
-              <Field label="Worksheet">
+              <Field label={sheet.origin === "pdf" ? "Page" : "Worksheet"}>
                 <Select value={sheetIdx} onChange={(e) => changeSheet(Number(e.target.value))}>
                   {sheets!.map((s, i) => <option key={i} value={i}>{s.name}</option>)}
                 </Select>
@@ -199,7 +222,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
             )}
             <ul className="space-y-1">
               {preview.findings.map((f, i) => (
-                <li key={i} className="flex gap-2 text-xs">
+                <li key={i} className="flex items-start gap-2 text-xs">
                   <Badge tone={f.severity === "blocking" ? "red" : f.severity === "warning" ? "amber" : "slate"}>{f.severity === "blocking" ? "Fix" : f.severity === "warning" ? "Check" : "Note"}</Badge>
                   <span>{f.message}</span>
                 </li>

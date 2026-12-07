@@ -76,11 +76,12 @@ export const searchUsda = async (query: string, dataTypes: string[]) =>
   (await call<{ results: UsdaHit[] }>(`/api/ingredients/usda/search?q=${encodeURIComponent(query)}&types=${encodeURIComponent(dataTypes.join(","))}`)).results;
 export const getUsdaFood = async (fdcId: number) => (await call<{ food: UsdaFoodNormalized }>(`/api/ingredients/usda/${fdcId}`)).food;
 
-/** Parses an uploaded batch sheet on the server. Nothing is stored. */
-export async function readBatchSheet(file: File): Promise<SheetGrid[]> {
+/** Parses an uploaded batch sheet on the server. Nothing is stored. `notices` says how a PDF was read. */
+export async function readBatchSheet(file: File): Promise<{ sheets: SheetGrid[]; notices: string[] }> {
   const body = new FormData();
   body.append("file", file);
-  return (await call<{ sheets: SheetGrid[] }>("/api/imports/batch-sheet", { method: "POST", body })).sheets;
+  const res = await call<{ sheets: SheetGrid[]; notices?: string[] }>("/api/imports/batch-sheet", { method: "POST", body });
+  return { sheets: res.sheets, notices: res.notices ?? [] };
 }
 
 export interface Me {

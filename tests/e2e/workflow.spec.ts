@@ -151,3 +151,50 @@ test("regulated categories are shown but not selectable", async ({ page }) => {
   await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
   await expect(page.locator("option", { hasText: "Alcoholic beverage (in development)" })).toHaveAttribute("disabled", "");
 });
+
+test("PDF batch sheets: unreadable files are explained, readable ones reach the ingredient list", async ({ page }) => {
+  await signUp(page);
+  await page.goto("/formulations/new");
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
+  const file = page.locator('input[type="file"]');
+  const pdf = (name: string) => path.join(__dirname, "../fixtures/pdf", name);
+
+  // Too large: stopped in the browser, nothing is sent.
+  await file.setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
+  await expect(page.getByText("File is larger than 4 MB.")).toBeVisible();
+
+  // A scan has no text, and a protected file cannot be opened: each says why and loads nothing.
+  await file.setInputFiles(pdf("no-text.pdf"));
+  await expect(page.getByText(/no text that can be read/)).toBeVisible();
+  await file.setInputFiles(pdf("password-protected.pdf"));
+  await expect(page.getByText(/password-protected/)).toBeVisible();
+  await expect(page.getByText(/ingredient line\(s\) ready/)).toHaveCount(0);
+
+  // A scan that carries an OCR text layer is read, with a warning about where the text came from.
+  await file.setInputFiles(pdf("ocr-layer.pdf"));
+  await expect(page.getByText(/OCR layer over a scan/)).toBeVisible();
+  await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+
+  // A table that runs over two pages is offered joined, with each page still selectable.
+  await file.setInputFiles(pdf("two-pages.pdf"));
+  await expect(page.getByText("58 ingredient line(s) ready")).toBeVisible();
+  await expect(page.getByText(/OCR layer over a scan/)).toHaveCount(0);
+  const pages = page.locator("label").filter({ hasText: /^Page/ }).locator("select");
+  await expect(pages.locator("option")).toHaveText(["All pages", "Page 1", "Page 2"]);
+  await pages.selectOption({ label: "Page 2" });
+  await expect(page.getByText("27 ingredient line(s) ready")).toBeVisible();
+
+  // A formatted spreadsheet saved as PDF: every column is recognised, and the lines carry over.
+  await file.setInputFiles(pdf("styled-spreadsheet.pdf"));
+  await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+  await expect(page.getByText(/read from a PDF/)).toBeVisible();
+  for (const [i, role] of ["sku", "ingredient", "quantity", "unit", "percent", "notes"].entries()) {
+    await expect(page.getByLabel(`Column ${i + 1} role`)).toHaveValue(role);
+  }
+  await page.getByRole("button", { name: "Use as ingredient list" }).click();
+  await expect(page.getByRole("heading", { name: /Test Lemon Lime Soda/ })).toBeVisible();
+  const names = page.locator("tbody tr").getByLabel("Ingredient name");
+  await expect(names).toHaveCount(6);
+  await expect(names.first()).toHaveValue("Filtered water");
+  await expect(names.nth(4)).toHaveValue("Natural lemon lime flavor");
+});

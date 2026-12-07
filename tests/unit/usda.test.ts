@@ -33,7 +33,7 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 
 describe("USDA client", () => {
   it("reads the key from USDA_FDC_API_KEY or USDA_API_KEY", async () => {
-    const ok = () => vi.fn(async () => new Response(JSON.stringify({ foods: [] }), { status: 200 }));
+    const ok = () => vi.fn<(url: string | URL | Request) => Promise<Response>>(async () => new Response(JSON.stringify({ foods: [] }), { status: 200 }));
     for (const name of ["USDA_FDC_API_KEY", "USDA_API_KEY"]) {
       vi.stubEnv("USDA_FDC_API_KEY", "");
       vi.stubEnv("USDA_API_KEY", "");
