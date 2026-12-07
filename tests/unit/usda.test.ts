@@ -32,6 +32,18 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
 describe("USDA client", () => {
+  it("reads the key from USDA_FDC_API_KEY or USDA_API_KEY", async () => {
+    const ok = () => vi.fn(async () => new Response(JSON.stringify({ foods: [] }), { status: 200 }));
+    for (const name of ["USDA_FDC_API_KEY", "USDA_API_KEY"]) {
+      vi.stubEnv("USDA_FDC_API_KEY", "");
+      vi.stubEnv("USDA_API_KEY", "");
+      vi.stubEnv(name, "key-from-" + name);
+      const fetchImpl = ok();
+      await createUsdaClient({ fetchImpl, cache: new MemoryCache() }).search("lemon");
+      expect(String(fetchImpl.mock.calls[0][0])).toContain("api_key=key-from-" + name);
+    }
+    vi.unstubAllEnvs();
+  });
   it("refuses to run without a server-side key", async () => {
     const c = createUsdaClient({ apiKey: "", fetchImpl: vi.fn() });
     await expect(c.food(1)).rejects.toBeInstanceOf(UsdaConfigError);

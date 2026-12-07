@@ -10,7 +10,7 @@
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | `postgres://user:password@host:5432/dbname` |
-| `USDA_FDC_API_KEY` | for USDA lookup | Free key from https://fdc.nal.usda.gov/api-key-signup. Server-only. |
+| `USDA_FDC_API_KEY` | for USDA lookup | Free key from https://fdc.nal.usda.gov/api-key-signup. Server-only. The name `USDA_API_KEY` works too. |
 
 Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production`, so serve production over HTTPS.
 
