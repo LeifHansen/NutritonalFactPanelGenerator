@@ -15,8 +15,11 @@ export interface SheetGrid {
   rows: Grid;
   /** Cells whose value came from a cached formula result (never recalculated). */
   formulaCells: { row: number; col: number }[];
-  /** Set when the grid was rebuilt from the text of a PDF page, where rows and columns are inferred. */
-  origin?: "pdf";
+  /**
+   * Set when the grid did not come from a spreadsheet: "pdf" was rebuilt from the text of a PDF page,
+   * where rows and columns are inferred; "pdf-ai" was transcribed from the PDF by an AI service.
+   */
+  origin?: "pdf" | "pdf-ai";
 }
 
 export type ColumnRole = "ingredient" | "quantity" | "unit" | "percent" | "sku" | "notes" | "ignore";
@@ -190,9 +193,12 @@ export function extractLines(sheet: SheetGrid, mapping: ColumnMapping): ImportPr
   if (iName < 0) findings.push({ severity: "blocking", message: "No ingredient column is mapped." });
   if (iQty < 0 && iPct < 0) findings.push({ severity: "blocking", message: "Map a quantity or a percentage column." });
 
-  const fromPdf = sheet.origin === "pdf";
-  if (fromPdf) {
+  const fromPdf = sheet.origin === "pdf" || sheet.origin === "pdf-ai";
+  if (sheet.origin === "pdf") {
     findings.push({ severity: "warning", message: "This sheet was read from a PDF, where rows and columns are worked out from where the text sits on the page. Compare each line with the original. A name that wraps onto a second line in the PDF comes in as a row of its own." });
+  }
+  if (sheet.origin === "pdf-ai") {
+    findings.push({ severity: "warning", message: "This sheet was read from a PDF by an AI service, which can misread or make up text. Check every name and number against the original before you use it." });
   }
   const headerKey = (rows[mapping.headerRow] ?? []).map(cellText).join("\u0001");
   const repeatedHeaders: number[] = [];

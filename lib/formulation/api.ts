@@ -76,10 +76,22 @@ export const searchUsda = async (query: string, dataTypes: string[]) =>
   (await call<{ results: UsdaHit[] }>(`/api/ingredients/usda/search?q=${encodeURIComponent(query)}&types=${encodeURIComponent(dataTypes.join(","))}`)).results;
 export const getUsdaFood = async (fdcId: number) => (await call<{ food: UsdaFoodNormalized }>(`/api/ingredients/usda/${fdcId}`)).food;
 
-/** Parses an uploaded batch sheet on the server. Nothing is stored. `notices` says how a PDF was read. */
-export async function readBatchSheet(file: File): Promise<{ sheets: SheetGrid[]; notices: string[] }> {
+/** Whether the server can read PDFs with an AI service (it needs a key), and which service. */
+export interface AiReader {
+  available: boolean;
+  provider: string;
+}
+export const getAiReader = async () => (await call<{ ai: AiReader }>("/api/imports/batch-sheet")).ai;
+
+/**
+ * Parses an uploaded batch sheet on the server. Nothing is stored. `notices` says how a PDF was
+ * read. With `ai`, the server sends the PDF to its AI service instead of the built-in reader, so
+ * only pass it after the user has agreed to that.
+ */
+export async function readBatchSheet(file: File, opts: { ai?: boolean } = {}): Promise<{ sheets: SheetGrid[]; notices: string[] }> {
   const body = new FormData();
   body.append("file", file);
+  if (opts.ai) body.append("reader", "ai");
   const res = await call<{ sheets: SheetGrid[]; notices?: string[] }>("/api/imports/batch-sheet", { method: "POST", body });
   return { sheets: res.sheets, notices: res.notices ?? [] };
 }
