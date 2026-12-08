@@ -23,7 +23,11 @@ const PAGE_GAP = 40;
 const MAX_IMAGE_PIXELS = 16_777_216;
 
 /** A problem with the file itself. The message is written for the person who uploaded it. */
-export class PdfReadError extends Error {}
+export class PdfReadError extends Error {
+  constructor(message: string, public kind: "password" | "damaged" | "no-text") {
+    super(message);
+  }
+}
 
 export interface PdfReadResult {
   sheets: SheetGrid[];
@@ -97,6 +101,16 @@ export function placeText(items: TextItem[], viewport: number[]): { runs: PdfTex
 
 const gridWidth = (rows: SheetGrid["rows"]) => rows.reduce((w, r) => Math.max(w, r.length), 0);
 
+/**
+ * Adds the sheet that joins every page. When every page has the same columns the table runs across
+ * pages, so the joined sheet is offered first; otherwise the pages come first.
+ */
+export function addJoinedSheet(sheets: SheetGrid[], all: SheetGrid): void {
+  const widths = new Set(sheets.map((s) => gridWidth(s.rows)).filter((w) => w >= 2));
+  if (widths.size === 1 && widths.has(gridWidth(all.rows))) sheets.unshift(all);
+  else sheets.push(all);
+}
+
 const pageList = (numbers: number[]) => (numbers.length === 1 ? `Page ${numbers[0]}` : `Pages ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`);
 
 /** Stacks the pages top to bottom so a table that continues over several pages reads as one. */
@@ -119,9 +133,9 @@ export async function readPdf(data: Uint8Array): Promise<PdfReadResult> {
     pdf = await getDocumentProxy(data, { verbosity: 0, maxImageSize: MAX_IMAGE_PIXELS });
   } catch (e) {
     if ((e as { name?: string } | null)?.name === "PasswordException") {
-      throw new PdfReadError("This PDF is password-protected. Save a copy without the password and upload that.");
+      throw new PdfReadError("This PDF is password-protected. Save a copy without the password and upload that.", "password");
     }
-    throw new PdfReadError("This file could not be read as a PDF. It may be damaged or incomplete.");
+    throw new PdfReadError("This file could not be read as a PDF. It may be damaged or incomplete.", "damaged");
   }
 
   try {
@@ -144,7 +158,7 @@ export async function readPdf(data: Uint8Array): Promise<PdfReadResult> {
 
     const withText = pages.filter((p) => p.runs.length > 0);
     if (!withText.length) {
-      throw new PdfReadError("This PDF has no text that can be read. It is probably a scan or a photo of a page, and this import cannot read pictures of text. Upload a PDF saved directly from the program that made the sheet, or an .xlsx or .csv file.");
+      throw new PdfReadError("This PDF has no text that can be read. It is probably a scan or a photo of a page, and the built-in reader cannot read pictures of text. Upload a PDF saved directly from the program that made the sheet, or an .xlsx or .csv file.", "no-text");
     }
 
     if (pages.length < total) {
@@ -165,13 +179,7 @@ export async function readPdf(data: Uint8Array): Promise<PdfReadResult> {
     }
 
     const sheets: SheetGrid[] = withText.map((p) => ({ name: `Page ${p.number}`, rows: runsToGrid(p.runs), formulaCells: [], origin: "pdf" }));
-    if (sheets.length > 1) {
-      const all: SheetGrid = { name: "All pages", rows: runsToGrid(stackPages(withText)), formulaCells: [], origin: "pdf" };
-      // When every page has the same columns the table runs across pages, so offer the joined sheet first.
-      const widths = new Set(sheets.map((s) => gridWidth(s.rows)).filter((w) => w >= 2));
-      if (widths.size === 1 && widths.has(gridWidth(all.rows))) sheets.unshift(all);
-      else sheets.push(all);
-    }
+    if (sheets.length > 1) addJoinedSheet(sheets, { name: "All pages", rows: runsToGrid(stackPages(withText)), formulaCells: [], origin: "pdf" });
     return { sheets, notices };
   } finally {
     await pdf.loadingTask.destroy().catch(() => undefined);

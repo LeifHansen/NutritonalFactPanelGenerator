@@ -1,8 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Download, FileUp } from "lucide-react";
+import { Download, FileUp, Sparkles } from "lucide-react";
 import { downloadText } from "@/lib/exports/browserExport";
-import { readBatchSheet } from "@/lib/formulation/api";
+import { ApiError, errorMessage, getAiReader, readBatchSheet, type AiReader } from "@/lib/formulation/api";
 import { ColumnRole, ImportLine, ImportPreview, SheetGrid, extractLines, parseDelimitedText, proposeMapping, scalePercentLines } from "@/lib/imports/batchSheet";
 import { ACCEPTED_EXTENSIONS, MAX_UPLOAD_BYTES, TOO_LARGE_MESSAGE } from "@/lib/imports/upload";
 import { UNIT_OPTIONS } from "@/lib/formulation/draft";
@@ -26,6 +26,10 @@ const ROLE_OPTIONS: { value: ColumnRole; label: string }[] = [
  * Upload or paste a batch sheet, review the detected columns, then hand the confirmed lines to the
  * formulation. A PDF is read on the server into one sheet per page. Nothing is saved until the user
  * clicks a "use" button.
+ *
+ * When the server has an AI service set up, a PDF can also be read by it: for a scan, or when the
+ * built-in reading has the rows or columns wrong. That never happens on its own. The user is told
+ * where the file goes and presses a button to send it.
  */
 export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: ImportPreview["metadata"], mode: "replace" | "append") => void }) {
   const [mode, setMode] = useState<"upload" | "paste">("upload");
@@ -40,6 +44,13 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
   const [batchWeight, setBatchWeight] = useState({ value: "", unit: "kg" as Unit });
   const [fileName, setFileName] = useState("");
   const [dragging, setDragging] = useState(false);
+  /** The PDF last chosen, kept in memory so that it can be sent to the AI service if the user asks. */
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [isScan, setIsScan] = useState(false);
+  const [ai, setAi] = useState<AiReader | null>(null);
+  const [reader, setReader] = useState<"built-in" | "ai">("built-in");
+  /** The built-in reading, kept while the AI reading is shown so the user can go back to it. */
+  const [builtIn, setBuiltIn] = useState<{ sheets: SheetGrid[]; notices: string[] } | null>(null);
 
   const sheet = sheets?.[sheetIdx];
 
@@ -53,9 +64,19 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
     setColumns(m?.columns ?? null);
   };
 
+  const forgetPdf = () => {
+    setPdf(null);
+    setIsScan(false);
+    setReader("built-in");
+    setBuiltIn(null);
+  };
+
   const upload = async (f: File) => {
     setError("");
     setNotices([]);
+    forgetPdf();
+    const isPdf = /\.pdf$/i.test(f.name);
+    if (isPdf && ai === null) void getAiReader().then(setAi).catch(() => undefined);
     if (f.size > MAX_UPLOAD_BYTES) {
       setFileName("");
       setSheets(null);
@@ -68,13 +89,46 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
       const read = await readBatchSheet(f);
       setNotices(read.notices);
       loadSheets(read.sheets);
+      if (isPdf) setPdf(f);
     } catch (e) {
       setFileName("");
       setError((e as Error).message);
       setSheets(null);
+      // A scan is the one unreadable PDF an AI service can still read.
+      if (isPdf && e instanceof ApiError && e.code === "PDF_NO_TEXT") {
+        setPdf(f);
+        setIsScan(true);
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const readWithAi = async () => {
+    if (!pdf) return;
+    setError("");
+    setBusy(true);
+    try {
+      const read = await readBatchSheet(pdf, { ai: true });
+      setBuiltIn(sheets ? { sheets, notices } : null);
+      setNotices(read.notices);
+      loadSheets(read.sheets);
+      setFileName(pdf.name);
+      setReader("ai");
+    } catch (e) {
+      // Whatever was on screen before stays as it was.
+      setError(errorMessage(e, "The AI reading failed. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backToBuiltIn = () => {
+    if (!builtIn) return;
+    setNotices(builtIn.notices);
+    loadSheets(builtIn.sheets);
+    setReader("built-in");
+    setBuiltIn(null);
   };
 
   const changeSheet = (i: number) => {
@@ -113,7 +167,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
     <Card title="Import a batch sheet" actions={
       <div className="flex rounded-md border border-line p-0.5 text-xs">
         {(["upload", "paste"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setSheets(null); setError(""); setNotices([]); }} className={cx("rounded px-2 py-1 pointer-coarse:min-h-11", mode === m ? "bg-primary font-semibold text-white" : "text-ink hover:bg-canvas-deep")}>
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setSheets(null); setError(""); setNotices([]); setFileName(""); forgetPdf(); }} className={cx("rounded px-2 py-1 pointer-coarse:min-h-11", mode === m ? "bg-primary font-semibold text-white" : "text-ink hover:bg-canvas-deep")}>
             {m === "upload" ? "Upload file" : "Paste table"}
           </button>
         ))}
@@ -131,7 +185,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
               <FileUp className="h-6 w-6 text-primary" aria-hidden />
               <span className="font-semibold">{busy ? "Reading…" : fileName ? `Loaded ${fileName}` : "Drop a batch sheet here, or choose a file"}</span>
               <span className="text-xs text-muted">.xlsx, .csv, .tsv or .pdf, up to 4 MB. Nothing is saved until you confirm the mapping.</span>
-              <input type="file" accept={ACCEPTED_EXTENSIONS} className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input type="file" accept={ACCEPTED_EXTENSIONS} className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
             </label>
             <Button size="sm" variant="ghost" onClick={() => downloadText("batch_sheet_template.csv", "text/csv", BATCH_TEMPLATE)}><Download className="h-4 w-4" aria-hidden />Download a blank template (CSV)</Button>
           </div>
@@ -142,6 +196,19 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
           </div>
         )}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        {mode === "upload" && pdf && ai?.available && reader === "built-in" && (
+          <section aria-label={`Read with ${ai.provider}`} className="space-y-2 rounded-md border border-line bg-canvas p-3 text-sm">
+            <p className="font-semibold">{isScan ? `${ai.provider} can read this scan.` : `Rows or columns not right? ${ai.provider} can read this file instead.`}</p>
+            <p className="text-xs text-muted">
+              This sends the whole file to Google. On Google&apos;s free plan, Google may use what it receives to improve its products, so do not send a sheet that has to stay confidential. An AI can misread or make up text, so you check the result before anything is used.
+            </p>
+            <Button size="sm" disabled={busy} onClick={() => void readWithAi()}><Sparkles className="h-4 w-4" aria-hidden />Send to Google and read</Button>
+            {busy && <p role="status" className="text-xs text-muted">{ai.provider} is reading the file. This can take a minute.</p>}
+          </section>
+        )}
+        {reader === "ai" && builtIn && (
+          <Button size="sm" variant="ghost" onClick={backToBuiltIn}>Go back to the built-in reading</Button>
+        )}
         {notices.length > 0 && (
           <ul aria-label="How this file was read" className="space-y-1">
             {notices.map((n, i) => (
@@ -156,7 +223,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
         {sheet && (
           <div className="grid gap-3 sm:grid-cols-3">
             {sheets!.length > 1 && (
-              <Field label={sheet.origin === "pdf" ? "Page" : "Worksheet"}>
+              <Field label={sheet.origin ? "Page" : "Worksheet"}>
                 <Select value={sheetIdx} onChange={(e) => changeSheet(Number(e.target.value))}>
                   {sheets!.map((s, i) => <option key={i} value={i}>{s.name}</option>)}
                 </Select>

@@ -53,7 +53,8 @@ USDA does not report added sugars for Foundation/SR Legacy foods, so added-sugar
 | 10 | FDA rounding, DVs, RACC, serving size, calories | first version done; items marked for verification below |
 | 6–7 | USDA service, cache, curated seed | service + cache done; curated seed pending (needs live USDA access) |
 | 8 | XLSX/CSV import with column mapping and preview | done |
-| 8b | PDF batch sheet import (text PDFs; tables rebuilt from text positions, same mapping and preview) | done; scans need OCR, which is not built |
+| 8b | PDF batch sheet import (text PDFs; tables rebuilt from text positions, same mapping and preview) | done |
+| 8c | Optional AI reading of PDFs (scans, messy tables) through Google Gemini, opt-in per file, transcription only | done; not yet run against the live service |
 | 9 | Formulation editor (five-step UI) | done (saved to the organization's database with autosave) |
 | 11 | SVG Nutrition Facts renderer + PDF/PNG export | done |
 | 12 | Ingredient statement, allergens, calculation report | done |
