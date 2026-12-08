@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { detectHeaderRow, extractLines, parseDelimitedText, proposeMapping, sanitizeCsvCell, scalePercentLines, SheetGrid } from "@/lib/imports/batchSheet";
-import { readXlsx, validateUpload } from "@/lib/imports/xlsx";
+import { validateUpload } from "@/lib/imports/upload";
+import { readXlsx } from "@/lib/imports/xlsx";
 
 const preview = (sheet: SheetGrid) => extractLines(sheet, proposeMapping(sheet.rows)!);
 

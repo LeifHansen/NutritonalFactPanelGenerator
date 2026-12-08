@@ -1,5 +1,8 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import http from "node:http";
 import path from "node:path";
+import { FAKE_GEMINI_PORT } from "../../playwright.config";
 
 /**
  * End-to-end: import the synthetic Lemon Lime batch sheet, attach ingredient data, set packaging,
@@ -150,4 +153,162 @@ test("regulated categories are shown but not selectable", async ({ page }) => {
   await page.goto("/formulations/new");
   await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
   await expect(page.locator("option", { hasText: "Alcoholic beverage (in development)" })).toHaveAttribute("disabled", "");
+});
+
+/**
+ * A stand-in for Google's Interactions API on localhost. It records what the app sends and answers
+ * with whatever the test queued, so the AI reading can be driven end to end without calling Google.
+ */
+async function fakeGemini() {
+  const requests: { key: string | undefined; path: string | undefined; body: { model: string; store: boolean; input: { type: string; data?: string }[] } }[] = [];
+  const answers: { status: number; body: unknown }[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      requests.push({ key: req.headers["x-goog-api-key"] as string | undefined, path: req.url, body: JSON.parse(Buffer.concat(chunks).toString()) });
+      const answer = answers.shift() ?? { status: 500, body: { error: { message: "fake Gemini: nothing queued" } } };
+      res.writeHead(answer.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(answer.body));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(FAKE_GEMINI_PORT, "127.0.0.1", resolve));
+  return {
+    requests,
+    transcribes: (rows: string[][]) => answers.push({ status: 200, body: { status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: JSON.stringify({ pages: [{ page: 1, rows }] }) }] }] } }),
+    fails: (status: number, message: string) => answers.push({ status, body: { error: { code: status, message } } }),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** A scan can be sent to the AI service, and only when the user asks. Expects a signed-in page. */
+async function aiReading(page: Page) {
+  const gemini = await fakeGemini();
+  try {
+    await page.goto("/formulations/new");
+    await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
+    const file = page.locator('input[type="file"]');
+    const pdf = (name: string) => path.join(__dirname, "../fixtures/pdf", name);
+    const offer = page.getByRole("region", { name: "Read with Google Gemini" });
+    const send = page.getByRole("button", { name: "Send to Google and read" });
+
+    // The server says whether it has a key. The route itself refuses anything but a PDF.
+    expect(await (await page.request.get("/api/imports/batch-sheet")).json()).toEqual({ ok: true, ai: { available: true, provider: "Google Gemini" } });
+    const csv = await page.request.post("/api/imports/batch-sheet", { multipart: { reader: "ai", file: { name: "sheet.csv", mimeType: "text/csv", buffer: Buffer.from("Ingredient,Quantity,Unit\nSugar,1,kg\n") } } });
+    expect([csv.status(), (await csv.json()).error.code]).toEqual([400, "AI_PDF_ONLY"]);
+
+    // A scan: the built-in reader explains why it cannot read it, and the AI reading is offered with
+    // a plain statement of where the file goes. Nothing has been sent so far.
+    await file.setInputFiles(pdf("no-text.pdf"));
+    await expect(page.getByText(/no text that can be read/)).toBeVisible();
+    await expect(offer).toContainText("Google Gemini can read this scan.");
+    await expect(offer).toContainText("This sends the whole file to Google.");
+    await expect(offer).toContainText("Google may use what it receives to improve its products");
+    expect(gemini.requests).toHaveLength(0);
+    const axe = await new AxeBuilder({ page }).include('section[aria-label="Read with Google Gemini"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+
+    // Google's free quota is used up on both models: the app says so and the offer stays.
+    gemini.fails(429, "quota");
+    gemini.fails(429, "quota");
+    await send.click();
+    await expect(page.getByText(/free quota is used up/)).toBeVisible();
+    await expect(send).toBeEnabled();
+    expect(gemini.requests.map((r) => r.body.model)).toEqual(["gemini-3.8-flash", "gemini-3.6-flash"]);
+
+    // The reading succeeds: the lines appear with warnings that they came from an AI.
+    gemini.transcribes([["Batch sheet"], ["Product: Test Scanned Soda"], ["Ingredient", "Quantity", "Unit"], ["Filtered water", "850.00", "kg"], ["Cane sugar", "[unreadable]", "kg"], ["Citric acid", "2.25", "kg"]]);
+    await send.click();
+    await expect(page.getByText("3 ingredient line(s) ready")).toBeVisible();
+    await expect(page.getByText(/This reading came from Google Gemini \(gemini-3\.8-flash\)/)).toBeVisible();
+    await expect(page.getByText(/could not be checked against it/)).toBeVisible();
+    await expect(page.getByText(/The AI could not read 1 cell/)).toBeVisible();
+    await expect(page.getByText(/read from a PDF by an AI service/)).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    const sent = gemini.requests[2];
+    expect([sent.key, sent.path, sent.body.store]).toEqual(["e2e-not-a-real-key", "/v1/interactions", false]);
+    expect(Buffer.from(sent.body.input[0].data!, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+
+    // A PDF the built-in reader can read: the AI reading is an option, and the built-in one can be brought back.
+    await file.setInputFiles(pdf("plain-table.pdf"));
+    await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+    await expect(offer).toContainText("Rows or columns not right?");
+    expect(gemini.requests).toHaveLength(3);
+    gemini.transcribes([["Ingredient", "Weight (kg)", "Formula %"], ["Filtered water", "850.00", "85.49"], ["Cane sugar", "96.00", "9.55"]]);
+    await send.click();
+    await expect(page.getByText("2 ingredient line(s) ready")).toBeVisible();
+    await expect(page.getByText(/1 cell has a number that the PDF's own text does not contain, starting with "96.00"/)).toBeVisible();
+    await page.getByRole("button", { name: "Go back to the built-in reading" }).click();
+    await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+    await expect(page.getByText(/This reading came from Google Gemini/)).toHaveCount(0);
+    await expect(offer).toBeVisible();
+
+    // Files an AI could not read either, and files that are not PDFs, get no offer.
+    await file.setInputFiles(pdf("password-protected.pdf"));
+    await expect(page.getByText(/password-protected/)).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    await file.setInputFiles({ name: "sheet.csv", mimeType: "text/csv", buffer: Buffer.from("Ingredient,Quantity,Unit\nSugar,1,kg\n") });
+    await expect(page.getByText("1 ingredient line(s) ready")).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    expect(gemini.requests).toHaveLength(4);
+
+    // A server without a key offers nothing.
+    await page.route("**/api/imports/batch-sheet", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { ok: true, ai: { available: false, provider: "Google Gemini" } } }) : route.fallback()));
+    await page.reload();
+    await page.locator('input[type="file"]').setInputFiles(pdf("no-text.pdf"));
+    await expect(page.getByText(/no text that can be read/)).toBeVisible();
+    await expect(offer).toHaveCount(0);
+  } finally {
+    await gemini.close();
+  }
+}
+
+// One test and one account for both readers: sign-ups are limited to 10 an hour per address.
+test("PDF batch sheets: built-in reading, then AI reading only when the user asks", async ({ page }) => {
+  await signUp(page);
+  await page.goto("/formulations/new");
+  await page.waitForURL(/\/formulations\/[0-9a-f-]{36}$/);
+  const file = page.locator('input[type="file"]');
+  const pdf = (name: string) => path.join(__dirname, "../fixtures/pdf", name);
+
+  // Too large: stopped in the browser, nothing is sent.
+  await file.setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
+  await expect(page.getByText("File is larger than 4 MB.")).toBeVisible();
+
+  // A scan has no text, and a protected file cannot be opened: each says why and loads nothing.
+  await file.setInputFiles(pdf("no-text.pdf"));
+  await expect(page.getByText(/no text that can be read/)).toBeVisible();
+  await file.setInputFiles(pdf("password-protected.pdf"));
+  await expect(page.getByText(/password-protected/)).toBeVisible();
+  await expect(page.getByText(/ingredient line\(s\) ready/)).toHaveCount(0);
+
+  // A scan that carries an OCR text layer is read, with a warning about where the text came from.
+  await file.setInputFiles(pdf("ocr-layer.pdf"));
+  await expect(page.getByText(/OCR layer over a scan/)).toBeVisible();
+  await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+
+  // A table that runs over two pages is offered joined, with each page still selectable.
+  await file.setInputFiles(pdf("two-pages.pdf"));
+  await expect(page.getByText("58 ingredient line(s) ready")).toBeVisible();
+  await expect(page.getByText(/OCR layer over a scan/)).toHaveCount(0);
+  const pages = page.locator("label").filter({ hasText: /^Page/ }).locator("select");
+  await expect(pages.locator("option")).toHaveText(["All pages", "Page 1", "Page 2"]);
+  await pages.selectOption({ label: "Page 2" });
+  await expect(page.getByText("27 ingredient line(s) ready")).toBeVisible();
+
+  // A formatted spreadsheet saved as PDF: every column is recognised, and the lines carry over.
+  await file.setInputFiles(pdf("styled-spreadsheet.pdf"));
+  await expect(page.getByText("6 ingredient line(s) ready")).toBeVisible();
+  await expect(page.getByText(/read from a PDF/)).toBeVisible();
+  for (const [i, role] of ["sku", "ingredient", "quantity", "unit", "percent", "notes"].entries()) {
+    await expect(page.getByLabel(`Column ${i + 1} role`)).toHaveValue(role);
+  }
+  await page.getByRole("button", { name: "Use as ingredient list" }).click();
+  await expect(page.getByRole("heading", { name: /Test Lemon Lime Soda/ })).toBeVisible();
+  const names = page.locator("tbody tr").getByLabel("Ingredient name");
+  await expect(names).toHaveCount(6);
+  await expect(names.first()).toHaveValue("Filtered water");
+  await expect(names.nth(4)).toHaveValue("Natural lemon lime flavor");
+
+  await test.step("a scan can be sent to the AI service, only when the user asks", () => aiReading(page));
 });

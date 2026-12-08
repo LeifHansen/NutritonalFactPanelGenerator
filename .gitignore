@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# The example lists variable names only; README and docs/DEPLOYMENT.md tell people to copy it.
+!.env.example
 
 # vercel
 .vercel
@@ -43,3 +45,6 @@ next-env.d.ts
 # playwright
 /test-results/
 /playwright-report/
+
+# Python bytecode from the fixture generator
+__pycache__/

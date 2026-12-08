@@ -10,9 +10,22 @@
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | `postgres://user:password@host:5432/dbname` |
-| `USDA_FDC_API_KEY` | for USDA lookup | Free key from https://fdc.nal.usda.gov/api-key-signup. Server-only. |
+| `USDA_FDC_API_KEY` | for USDA lookup | Free key from https://fdc.nal.usda.gov/api-key-signup. Server-only. The name `USDA_API_KEY` works too. |
+| `GEMINI_API_KEY` | for AI reading of PDFs | Free key from https://aistudio.google.com/apikey. Server-only. The names `GOOGLE_API_KEY` and `GOOGLE_GENERATIVE_AI_API_KEY` work too. Without it the option is not shown. See "AI reading of PDFs" below. |
+| `GEMINI_MODEL` | no | Use one named Gemini model instead of the built-in list (`gemini-3.8-flash`, then `gemini-3.6-flash`). |
 
 Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production`, so serve production over HTTPS.
+
+## AI reading of PDFs
+
+The import reads PDFs with its own reader, on the server, and sends them nowhere. With `GEMINI_API_KEY` set, the Import stage also offers "Send to Google and read" for a PDF, for scans and for tables the built-in reader gets wrong. What to know before switching it on:
+
+- It only runs when a signed-in user presses that button for one file. The screen says first that the whole file goes to Google.
+- The server sends the PDF and a fixed set of transcription rules to Google's Gemini API and asks Google not to store the exchange (`store: false`). Google's pricing page (read on 2026-12-07) says content sent with a free-plan key is used to improve its products, and content sent with a paid-plan key is not. Decide which you need before staff upload confidential formulas.
+- The model only copies the sheet into rows and cells. Quantities, units and every calculation go through the same deterministic code as any other import, and nothing is saved until the user confirms the preview.
+- The free plan has usage limits. When they are used up the user is told to try again later. A key on a paid plan is billed by Google for each reading.
+- Only owners and editors can use it, and each address is limited to 6 AI readings a minute.
+- A changed variable needs a redeploy to take effect.
 
 ## Local development
 
@@ -41,7 +54,7 @@ The repository is set up so that importing it into Vercel is enough. `vercel.jso
 
 1. In Vercel, choose **Add New → Project** and import this repository. The first build fails with "DATABASE_URL is not set" because there is no database yet. That is expected.
 2. Open the project's **Storage** tab and create a Postgres database from the Marketplace. Connect it to the project so that it sets `DATABASE_URL` for the Production environment. Pick the region closest to the project's function region.
-3. Optional: under **Settings → Environment Variables**, add `USDA_FDC_API_KEY` to enable USDA lookup.
+3. Optional: under **Settings → Environment Variables**, add `USDA_FDC_API_KEY` to enable USDA lookup, and `GEMINI_API_KEY` to enable AI reading of scanned PDFs.
 4. Redeploy from the **Deployments** tab. The build applies the migrations, and the site is live at the project's `.vercel.app` address. Create your account at `/signup`.
 
 After that, every merge to `main` deploys on its own, and migrations committed to `database/migrations` are applied before the new build goes live.

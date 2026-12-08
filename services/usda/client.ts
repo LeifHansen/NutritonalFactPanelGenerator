@@ -4,7 +4,7 @@ import { MemoryCache, TtlCache } from "./cache";
 
 /**
  * Server-only USDA FoodData Central client.
- * - API key read from USDA_FDC_API_KEY; never sent to the browser.
+ * - API key read from USDA_FDC_API_KEY (USDA_API_KEY is accepted too); never sent to the browser.
  * - Retries 429 and 5xx with exponential backoff, honouring Retry-After.
  * - Responses cached locally (default 30 days for food details, 1 day for searches).
  * Docs: https://fdc.nal.usda.gov/api-guide/
@@ -39,7 +39,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const sharedCache = new MemoryCache(2000);
 
 export function createUsdaClient(opts: UsdaClientOptions = {}) {
-  const apiKey = opts.apiKey ?? process.env.USDA_FDC_API_KEY;
+  const apiKey = opts.apiKey ?? (process.env.USDA_FDC_API_KEY || process.env.USDA_API_KEY);
   const doFetch = opts.fetchImpl ?? fetch;
   const cache = opts.cache ?? sharedCache;
   const maxRetries = opts.maxRetries ?? 4;
