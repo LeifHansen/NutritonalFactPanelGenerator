@@ -4,7 +4,7 @@ import { APP_NAME, APP_NAME_LINES } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Citrus, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { Citrus, CreditCard, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { isPublicPath } from "@/lib/routes";
 import { AccountMenu } from "./AccountMenu";
 import { cx } from "./ui";
@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/", label: "Dashboard", Icon: LayoutDashboard },
   { href: "/formulations", label: "Projects", Icon: FlaskConical },
   { href: "/ingredients", label: "Ingredients", Icon: Citrus },
+  { href: "/billing", label: "Billing", Icon: CreditCard },
 ];
 const COLLAPSE_KEY = "bls.nav.collapsed";
 
