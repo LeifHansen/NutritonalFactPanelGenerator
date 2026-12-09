@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { Art } from "@/components/brand/Art";
 import { computeDraft, type DraftRevision, type FormulationDraft, type WorkingCopy } from "@/lib/formulation/draft";
 import { errorMessage, getDraft } from "@/lib/formulation/api";
 import { Alert, Button, EmptyState, Loading, cx } from "@/components/shared/ui";
@@ -73,7 +74,7 @@ export function Wizard({ id, initialStep }: { id: string; initialStep?: string }
     return computeDraft({ lines, finishedYield, container, category, energyMethod, labeling });
   }, [lines, finishedYield, container, category, energyMethod, labeling]);
 
-  if (loadError === "not_found") return <EmptyState title="Project not found">This formulation was not found in your workspace. <Link className="text-primary underline" href="/formulations">Back to projects</Link></EmptyState>;
+  if (loadError === "not_found") return <EmptyState title="Project not found" art={<Art name="berry-cluster" className="h-20 w-auto" />}>This formulation was not found in your workspace. <Link className="text-primary underline" href="/formulations">Back to projects</Link></EmptyState>;
   if (loadError) return <Alert tone="danger" live title="Could not open this project">{loadError}</Alert>;
   if (!draft || !comp) return <Loading label="Loading project…" lines={6} />;
 

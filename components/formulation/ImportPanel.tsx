@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Download, FileUp, Sparkles } from "lucide-react";
+import { Download, Sparkles } from "lucide-react";
+import { BatchInputIcon } from "@/components/brand/icons";
 import { downloadText } from "@/lib/exports/browserExport";
 import { ApiError, errorMessage, getAiReader, readBatchSheet, type AiReader } from "@/lib/formulation/api";
 import { ColumnRole, ImportLine, ImportPreview, SheetGrid, extractLines, parseDelimitedText, proposeMapping, scalePercentLines } from "@/lib/imports/batchSheet";
@@ -182,7 +183,7 @@ export function ImportPanel({ onUse }: { onUse: (lines: ImportLine[], meta: Impo
               onDrop={(e) => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files?.[0]; if (f) void upload(f); }}
               className={cx("flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--radius-panel)] border-2 border-dashed px-4 py-8 text-center text-sm focus-within:outline-3 focus-within:outline-focus", dragging ? "border-primary bg-primary-soft text-primary" : "border-line-strong bg-canvas text-ink hover:bg-canvas-deep")}
             >
-              <FileUp className="h-6 w-6 text-primary" aria-hidden />
+              <BatchInputIcon className="h-10 w-10" />
               <span className="font-semibold">{busy ? "Reading…" : fileName ? `Loaded ${fileName}` : "Drop a batch sheet here, or choose a file"}</span>
               <span className="text-xs text-muted">.xlsx, .csv, .tsv or .pdf, up to 4 MB. Nothing is saved until you confirm the mapping.</span>
               <input type="file" accept={ACCEPTED_EXTENSIONS} className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />

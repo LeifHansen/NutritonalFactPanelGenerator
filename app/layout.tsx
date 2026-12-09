@@ -3,9 +3,10 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/fraunces/full.css";
 import "./globals.css";
 import { AppShell } from "@/components/shared/AppShell";
+import { APP_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "Beverage Label Studio",
+  title: APP_NAME,
   description: "Batch sheet to Nutrition Facts label for ready-to-drink beverages.",
 };
 

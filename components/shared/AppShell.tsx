@@ -1,5 +1,6 @@
 "use client";
-import { Art } from "@/components/brand/Art";
+import { BrandMark } from "@/components/brand/Art";
+import { APP_NAME, APP_NAME_LINES } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,11 +16,14 @@ const LINKS = [
 ];
 const COLLAPSE_KEY = "bls.nav.collapsed";
 
+/** The approved horizontal lockup: the clipboard mark with the name on two lines beside it. */
 function Wordmark() {
   return (
-    <Link href="/" className="flex items-center gap-2 rounded-md">
-      <Art name="lemon-slice" className="h-7 w-7" />
-      <span className="font-display whitespace-nowrap text-base leading-none text-ink sm:text-lg"><span className="hidden min-[400px]:inline">Beverage </span>Label Studio</span>
+    <Link href="/" aria-label={APP_NAME} className="flex items-center gap-2 rounded-md">
+      <BrandMark className="h-9 w-9 shrink-0 sm:h-10 sm:w-10" />
+      <span aria-hidden className="text-[13px] font-extrabold leading-[1.08] tracking-[-0.01em] text-navy sm:text-[15px]">
+        {APP_NAME_LINES.map((line) => <span key={line} className="block whitespace-nowrap">{line}</span>)}
+      </span>
     </Link>
   );
 }

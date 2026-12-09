@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
+import { Art } from "@/components/brand/Art";
 import type { DraftComputation, DraftRevision, FormulationDraft, WorkingCopy } from "@/lib/formulation/draft";
 import { getRevisionSnapshot, saveRevision } from "@/lib/formulation/api";
 import { downloadText } from "@/lib/exports/browserExport";
@@ -66,7 +67,11 @@ function DataExports({ draft, comp }: Pick<Props, "draft" | "comp">) {
         ) : !status.final ? (
           <p className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Unresolved issues remain, so exports are marked DRAFT. Resolve the items in Review to export final values.</p>
         ) : (
-          <p className="rounded-md bg-success-soft p-3 text-success">{facts!.scopeStatement}</p>
+          <div className="flex items-center gap-3 rounded-md bg-success-soft p-3 text-success">
+            {/* The design brief asks for a small celebratory illustration once an export is final. */}
+            <Art name="grapefruit" className="h-14 w-auto shrink-0" />
+            <p>{facts!.scopeStatement}</p>
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Button onClick={exportJson}>Download calculation (JSON)</Button>

@@ -1,4 +1,4 @@
-# Nutritional Fact Panel Generator (Beverage Label Studio)
+# Nutritional Fact Panel Generator
 
 Web app that turns ready-to-drink beverage batch sheets into FDA Nutrition Facts panels, ingredient statements and calculation reports.
 
@@ -9,7 +9,7 @@ Web app that turns ready-to-drink beverage batch sheets into FDA Nutrition Facts
 Phase 1 (conventional beverages) is in progress. See `docs/IMPLEMENTATION_PLAN.md` and `docs/KNOWN_LIMITATIONS.md`.
 
 - Done: units, deterministic calculation engine, FDA rounding / Daily Values / serving size / calories with 21 CFR citations, USDA lookup, XLSX/CSV/PDF import (with optional AI reading of scanned PDFs, off unless a key is set), five-step workflow UI, label artwork (SVG/PDF/PNG), ingredient statement, allergens, calculation report, accounts and PostgreSQL persistence with organization isolation, tests.
-- Fruit Stand Modern visual design (see `docs/DESIGN_SYSTEM.md`): dashboard hero and workflow tiles, collapsible navigation, 60/40 workspace with live label preview, mobile Editor/Preview toggle, fictional sample project.
+- Fruit Stand Modern visual design and the approved brand sheet (see `docs/DESIGN_SYSTEM.md`): clipboard logo and app icons, dashboard hero and workflow tiles, collapsible navigation, 60/40 workspace with live label preview, mobile Editor/Preview toggle, fictional sample project.
 
 ## Development
 

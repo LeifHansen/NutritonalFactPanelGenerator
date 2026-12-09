@@ -60,7 +60,7 @@ export function FormulationList({ limit, showSearch = false, stage }: { limit?: 
         q ? <p className="text-sm text-muted">No projects match “{q}”.</p> : (
           <EmptyState
             title="No batches yet"
-            art={<Art name="measuring-cup" className="h-16 w-16" />}
+            art={<Art name="citrus-can" className="h-24 w-auto" />}
             action={<><LinkButton href="/formulations/new" variant="primary">Start a new batch</LinkButton><SampleProjectButton /></>}
           >
             Upload a batch sheet or type in your ingredients. Or try the fictional sample project to see the whole workflow.

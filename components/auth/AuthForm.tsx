@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { BrandPanel } from "@/components/brand/BrandPanel";
 import { Button, Field, Input } from "@/components/shared/ui";
 
 /** Only same-site relative paths are allowed as a post-login destination. */
@@ -35,23 +36,27 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-sm space-y-4 rounded-lg border border-line bg-white p-6" noValidate>
-      <h1 className="text-lg font-semibold">{mode === "login" ? "Log in" : "Create your workspace"}</h1>
-      {mode === "signup" && (
-        <>
-          <Field label="Your name"><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Company or workspace name" hint="You can invite teammates later"><Input autoComplete="organization" value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} /></Field>
-        </>
-      )}
-      <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      <Field label="Password" hint={mode === "signup" ? "At least 10 characters" : undefined}>
-        <Input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "signup" ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
-      </Field>
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      <Button type="submit" variant="primary" disabled={busy} className="w-full justify-center">{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</Button>
-      <p className="text-sm text-muted">
-        {mode === "login" ? <>New here? <Link className="text-primary underline" href="/signup">Create an account</Link></> : <>Already have an account? <Link className="text-primary underline" href="/login">Log in</Link></>}
-      </p>
-    </form>
+    // The form comes first in the page and on phones; on wide screens the brand panel sits to its left.
+    <div className="mx-auto grid max-w-sm items-center gap-10 lg:max-w-4xl lg:grid-cols-[1fr_24rem] lg:gap-14">
+      <form onSubmit={submit} className="space-y-4 rounded-[var(--radius-panel)] border border-line bg-white p-6 lg:order-last" noValidate>
+        <h1 className="font-display text-2xl leading-tight">{mode === "login" ? "Log in" : "Create your workspace"}</h1>
+        {mode === "signup" && (
+          <>
+            <Field label="Your name"><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Company or workspace name" hint="You can invite teammates later"><Input autoComplete="organization" value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} /></Field>
+          </>
+        )}
+        <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Password" hint={mode === "signup" ? "At least 10 characters" : undefined}>
+          <Input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "signup" ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        <Button type="submit" variant="primary" disabled={busy} className="w-full justify-center">{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</Button>
+        <p className="text-sm text-muted">
+          {mode === "login" ? <>New here? <Link className="text-primary underline" href="/signup">Create an account</Link></> : <>Already have an account? <Link className="text-primary underline" href="/login">Log in</Link></>}
+        </p>
+      </form>
+      <BrandPanel />
+    </div>
   );
 }

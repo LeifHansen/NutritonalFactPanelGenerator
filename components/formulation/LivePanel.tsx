@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Art } from "@/components/brand/Art";
+import { LabelPanelIcon } from "@/components/brand/icons";
 import { unitLabel, type DraftComputation, type FormulationDraft } from "@/lib/formulation/draft";
 import { renderNutritionFactsSvg } from "@/lib/exports/nutritionFactsSvg";
 import { exportStatus } from "@/lib/exports/status";
@@ -35,7 +35,7 @@ export function LivePanel({ draft, comp, onReview }: { draft: FormulationDraft; 
             />
           </div>
         ) : (
-          <EmptyState title="No label yet" art={<Art name="label-sticker" className="h-14 w-14" />}>
+          <EmptyState title="No label yet" art={<LabelPanelIcon className="h-14 w-14" />}>
             Add ingredients, the batch yield and a container. The label appears here as soon as the numbers add up.
           </EmptyState>
         )}

@@ -3,6 +3,7 @@ import { FileUp, Plus } from "lucide-react";
 import { FormulationList } from "@/components/formulation/FormulationList";
 import { SampleProjectButton } from "@/components/formulation/SampleProjectButton";
 import { Hero, WorkflowTiles } from "@/components/brand/Hero";
+import { InDevelopment } from "@/components/brand/InDevelopment";
 import { Card, LinkButton } from "@/components/shared/ui";
 
 export default function Dashboard() {
@@ -16,6 +17,7 @@ export default function Dashboard() {
       <Card kicker="Projects" title="Recent batches" actions={<><SampleProjectButton variant="ghost" /><LinkButton href="/formulations" size="sm" variant="ghost">All projects</LinkButton></>}>
         <FormulationList limit={8} />
       </Card>
+      <InDevelopment />
     </div>
   );
 }
