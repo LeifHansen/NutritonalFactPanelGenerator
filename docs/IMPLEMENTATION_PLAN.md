@@ -1,4 +1,4 @@
-# Beverage Label Studio — Phase 1 Implementation Plan
+# Nutritional Fact Panel Generator — Phase 1 Implementation Plan
 
 Scope: the Phase 1 Core MVP from the master spec (§29, §33). Alcohol, hemp and cannabis modules are designed for (module ids, rule structure) but not built. Calculation correctness and FDA rule sourcing take priority over breadth.
 

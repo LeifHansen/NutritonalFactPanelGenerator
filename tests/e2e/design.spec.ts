@@ -27,8 +27,14 @@ test("dashboard hero, workflow tiles and sample project", async ({ page }) => {
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Good things are brewing." })).toBeVisible();
+  await expect(page).toHaveTitle("Nutritional Fact Panel Generator");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Nutritional Fact Panel Generator" })).toBeVisible();
   const tiles = page.getByRole("navigation", { name: "Workflow" }).getByRole("link");
   await expect(tiles).toHaveText([/Formulate/, /Validate/, /Export/]);
+  // Planned beverage types are shown as information only: nothing in that card can be clicked.
+  const planned = page.locator("section").filter({ has: page.getByRole("heading", { name: "More beverage types" }) });
+  await expect(planned.getByRole("listitem")).toHaveText([/Alcoholic beverages.*Not available yet/, /Hemp and cannabis beverages.*Not available yet/]);
+  await expect(planned.locator("a, button, input, select")).toHaveCount(0);
   await expectNoSeriousA11yIssues(page);
 
   // Validate tile leads to a project list whose links open the Review stage.
@@ -37,6 +43,26 @@ test("dashboard hero, workflow tiles and sample project", async ({ page }) => {
   await page.getByRole("link", { name: /Orchard Fizz/ }).click();
   await expect(page).toHaveURL(`${url}?step=review`);
   await expect(page.getByRole("button", { name: /Review/ }).and(page.locator('[aria-current="step"]'))).toBeVisible();
+});
+
+test("sign-in pages carry the brand, say what the app does and pass accessibility checks", async ({ page }) => {
+  for (const [path, title] of [["/login", "Log in"], ["/signup", "Create account"]] as const) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(`${title} · Nutritional Fact Panel Generator`);
+    await expect(page.getByRole("banner").getByRole("link", { name: "Nutritional Fact Panel Generator" })).toBeVisible();
+    const panel = page.getByRole("complementary", { name: "What this app does" });
+    await expect(panel.getByRole("listitem")).toHaveText([/Batch input/, /Ingredient analysis/, /Auto calculation/, /Nutrition Facts panel/, /Export/]);
+    await expect(panel).toContainText("not FDA-approved or guaranteed compliant");
+    await expectNoSeriousA11yIssues(page);
+  }
+  // The brand files are served without a session.
+  for (const file of ["/brand/mark.svg", "/brand/art/hero-beverages.webp", "/icon.svg", "/favicon.ico", "/apple-icon.png"]) {
+    expect((await page.request.get(file)).status(), file).toBe(200);
+  }
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });
 
 test("workspace stages pass automated accessibility checks", async ({ page }) => {

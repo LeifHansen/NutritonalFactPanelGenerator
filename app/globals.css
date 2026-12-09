@@ -17,6 +17,8 @@
   --color-line: #d9cdb5;
   --color-line-strong: #8a7f69;
   --color-primary: #244ba8;
+  /* The navy of the logo's outline and wordmark (12.8:1 on canvas). Brand lockup only. */
+  --color-navy: #0f2b5b;
   --color-primary-strong: #1b3a85;
   --color-primary-soft: #e6ecf8;
   --color-lemon: #ffd43b;
