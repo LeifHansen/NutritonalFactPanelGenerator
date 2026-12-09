@@ -2,6 +2,7 @@
 import type { DraftRevision, FormulationDraft, IngredientProfile, WorkingCopy } from "./draft";
 import type { SheetGrid } from "../imports/batchSheet";
 import type { UsdaFoodNormalized } from "@/services/usda/mapping";
+import type { Access } from "@/lib/billing/access";
 
 /** Browser client for the app's API. All data lives in the organization's database. */
 export class ApiError extends Error {
@@ -29,6 +30,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await res.json().catch(() => null);
   if (res.status === 401 && typeof window !== "undefined") {
     window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+  }
+  // The free trial is over and there is no subscription: only the billing page works.
+  if (res.status === 402 && typeof window !== "undefined" && window.location.pathname !== "/billing") {
+    window.location.assign("/billing");
   }
   if (!res.ok || !body?.ok) throw new ApiError(res.status, body?.error?.code ?? "ERROR", body?.error?.message ?? `Request failed (HTTP ${res.status}).`);
   return body as T;
@@ -100,8 +105,26 @@ export interface Me {
   user: { email: string; name: string | null };
   organization: { name: string };
   role: string;
+  billing: Access;
 }
 export const getMe = () => call<Me>("/api/auth/me");
+
+export interface BillingInfo {
+  configured: boolean;
+  plan: { name: string; priceLabel: string; trialDays: number };
+  access: Access;
+  canManage: boolean;
+  hasCustomer: boolean;
+}
+/** Pass the Checkout session id when the user is back from Stripe, or `refresh` to re-read Stripe now. */
+export const getBilling = (opts: { sessionId?: string; refresh?: boolean } = {}) => {
+  const q = new URLSearchParams();
+  if (opts.sessionId) q.set("session_id", opts.sessionId);
+  if (opts.refresh) q.set("refresh", "1");
+  return call<BillingInfo>(`/api/billing${q.size ? `?${q}` : ""}`);
+};
+export const startCheckout = async () => (await call<{ url: string }>("/api/billing/checkout", json("POST"))).url;
+export const openBillingPortal = async () => (await call<{ url: string }>("/api/billing/portal", json("POST"))).url;
 
 export async function logOut() {
   await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);

@@ -11,7 +11,7 @@
  * spec §20 are planned once supplier documents and lab results land in Phase 2.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -29,9 +29,23 @@ export const users = pgTable("users", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * A workspace. Billing is per organization: the free trial starts when it is created (existing
+ * workspaces got theirs when the column was added), and the Stripe columns mirror the
+ * workspace's subscription (see lib/server/billing.ts). Stripe stays the source of truth.
+ */
 export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),
+  trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }).notNull().default(sql`now() + interval '14 days'`),
+  stripeCustomerId: text("stripe_customer_id").unique(),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  /** Stripe's subscription status (active, trialing, past_due, canceled, unpaid, …), null before checkout. */
+  subscriptionStatus: text("subscription_status"),
+  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  /** When the Stripe columns were last copied from Stripe. */
+  billingSyncedAt: timestamp("billing_synced_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
