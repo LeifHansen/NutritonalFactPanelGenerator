@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BrandPanel } from "@/components/brand/BrandPanel";
 import { Button, Field, Input } from "@/components/shared/ui";
+import { PLAN } from "@/lib/billing/access";
 
 /** Only same-site relative paths are allowed as a post-login destination. */
 function safeNext(next: string | null) {
@@ -40,6 +41,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     <div className="mx-auto grid max-w-sm items-center gap-10 lg:max-w-4xl lg:grid-cols-[1fr_24rem] lg:gap-14">
       <form onSubmit={submit} className="space-y-4 rounded-[var(--radius-panel)] border border-line bg-white p-6 lg:order-last" noValidate>
         <h1 className="font-display text-2xl leading-tight">{mode === "login" ? "Log in" : "Create your workspace"}</h1>
+        {mode === "signup" && <p className="text-sm text-muted">Free for {PLAN.trialDays} days, no card needed. Then {PLAN.priceLabel}.</p>}
         {mode === "signup" && (
           <>
             <Field label="Your name"><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>

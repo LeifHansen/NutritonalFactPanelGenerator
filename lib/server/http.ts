@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { z } from "zod";
 import { contextFromToken, SESSION_COOKIE, type AuthContext } from "./auth";
+import { currentAccess } from "./billing";
 import { getDb, type Db } from "./db";
 import { clientKey, rateLimit } from "./rateLimit";
 import { canEdit } from "./repo";
@@ -34,11 +35,19 @@ function checkOrigin(req: Request) {
   }
 }
 
-export async function requireAuth(opts: { write?: boolean } = {}): Promise<{ db: Db; ctx: AuthContext }> {
+/**
+ * The signed-in user, or 401. Unless `subscription: false` (the account and billing routes), the
+ * workspace must also be in its free trial or subscribed, or the request gets 402 and the browser
+ * client sends the user to the billing page.
+ */
+export async function requireAuth(opts: { write?: boolean; subscription?: boolean } = {}): Promise<{ db: Db; ctx: AuthContext }> {
   const db = getDb();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const ctx = await contextFromToken(db, token);
   if (!ctx) throw new HttpError(401, "UNAUTHENTICATED", "Please log in.");
+  if (opts.subscription !== false && !(await currentAccess(db, ctx)).allowed) {
+    throw new HttpError(402, "SUBSCRIPTION_REQUIRED", "Your free trial has ended. Subscribe to keep using the app.");
+  }
   if (opts.write && !canEdit(ctx.role)) throw new HttpError(403, "FORBIDDEN", "Your role can view but not change this workspace.");
   return { db, ctx };
 }

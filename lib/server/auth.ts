@@ -4,6 +4,7 @@ import { and, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import { auditEvents, organizationMembers, organizations, sessions, users } from "@/database/schema";
 import type { Db } from "./db";
+import type { OrgBilling } from "./billing";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { SESSION_COOKIE } from "../routes";
 
@@ -20,6 +21,8 @@ export interface AuthContext {
   organizationName: string;
   role: Role;
   sessionId: string;
+  /** The workspace's copy of its subscription (see lib/server/billing.ts). */
+  billing: OrgBilling;
 }
 
 export const signUpSchema = z.object({
@@ -89,6 +92,14 @@ export async function contextFromToken(db: Db, token: string | undefined | null)
       organizationId: organizations.id,
       organizationName: organizations.name,
       role: organizationMembers.role,
+      billing: {
+        trialEndsAt: organizations.trialEndsAt,
+        subscriptionStatus: organizations.subscriptionStatus,
+        currentPeriodEnd: organizations.currentPeriodEnd,
+        cancelAtPeriodEnd: organizations.cancelAtPeriodEnd,
+        stripeCustomerId: organizations.stripeCustomerId,
+        billingSyncedAt: organizations.billingSyncedAt,
+      },
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
