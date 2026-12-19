@@ -14,9 +14,9 @@ export function Hero({ children }: { children?: React.ReactNode }) {
           {children && <div className="mt-5 flex flex-wrap gap-2">{children}</div>}
           <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.18em] text-lemon sm:text-xs sm:tracking-[0.3em]">Formulate • Validate • Label</p>
         </div>
-        {/* The approved beverage illustration. Hidden on phones, where the hero is text only. */}
-        <div aria-hidden className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 md:block xl:right-8">
-          <Art name="hero-beverages" className="h-auto w-[250px] lg:w-[280px] xl:w-[340px]" />
+        {/* The approved beverage illustration: under the text on phones, beside it from md up. */}
+        <div aria-hidden className="pointer-events-none mt-6 flex justify-center md:absolute md:right-3 md:top-1/2 md:mt-0 md:block md:-translate-y-1/2 xl:right-8">
+          <Art name="hero-beverages" className="h-auto w-[230px] sm:w-[250px] lg:w-[280px] xl:w-[340px]" />
         </div>
       </div>
     </section>
